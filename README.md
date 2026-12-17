@@ -100,11 +100,6 @@ Run `make` before pushing. It regenerates mocks and API documentation, runs
 lint and govulncheck, builds the service, and runs the tests with PostgreSQL
 via Docker Compose. Review any generated changes before committing.
 
-The final step estimates coverage of changed Go lines against the 80% patch
-target. It uses the merge base with `origin/main` and includes tracked working
-tree changes. Stage new files first. Use `make COVERAGE_BASE=main` to compare
-against a local branch. Codecov calculates the final PR result independently.
-
 To run just the tests, use
 
 ```shell
