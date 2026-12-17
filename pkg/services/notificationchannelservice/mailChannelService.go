@@ -3,12 +3,14 @@ package notificationchannelservice
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/greenbone/opensight-notification-service/pkg/models"
 	"github.com/greenbone/opensight-notification-service/pkg/web/mailcontroller/maildto"
 )
 
 var (
+	ErrMailPasswordRequired    = errors.New("SMTP password required")
 	ErrMailChannelLimitReached = errors.New("mail channel limit reached")
 	ErrListMailChannels        = errors.New("failed to list mail channels")
 	ErrGetMailChannel          = errors.New("unable to get notification channel id and type")
@@ -52,6 +54,9 @@ func (m *mailChannelService) CreateMailChannel(
 	c context.Context,
 	channel maildto.MailNotificationChannelRequest,
 ) (maildto.MailNotificationChannelResponse, error) {
+	if channel.IsAuthenticationRequired && (channel.Password == nil || strings.TrimSpace(*channel.Password) == "") {
+		return maildto.MailNotificationChannelResponse{}, ErrMailPasswordRequired
+	}
 	if errResp := m.mailChannelAlreadyExists(c); errResp != nil {
 		return maildto.MailNotificationChannelResponse{}, errResp
 	}
@@ -82,10 +87,11 @@ func (m *mailChannelService) CheckNotificationChannelEntityConnectivity(
 		return errors.Join(ErrGetMailChannel, err)
 	}
 
-	if *mailServer.Password == "" && *mailServer.Username != "" {
-		if channel.Password != nil {
-			mailServer.Password = channel.Password
+	if needsMailPassword(mailServer) {
+		if !canReuseMailPassword(channel, mailServer) {
+			return ErrMailPasswordRequired
 		}
+		mailServer.Password = channel.Password
 	}
 
 	return m.mailService.ConnectionCheck(ctx, mailServer)
@@ -101,4 +107,18 @@ func (m *mailChannelService) mailChannelAlreadyExists(c context.Context) error {
 		return ErrMailChannelLimitReached
 	}
 	return nil
+}
+
+func needsMailPassword(channel models.NotificationChannel) bool {
+	return channel.IsAuthenticationRequired != nil && *channel.IsAuthenticationRequired &&
+		channel.Password == nil
+}
+
+// Never send a saved credential to a different SMTP endpoint or account.
+func canReuseMailPassword(saved, requested models.NotificationChannel) bool {
+	return saved.IsAuthenticationRequired != nil && *saved.IsAuthenticationRequired &&
+		saved.Password != nil && *saved.Password != "" &&
+		saved.Domain != nil && requested.Domain != nil && strings.EqualFold(*saved.Domain, *requested.Domain) &&
+		saved.Port != nil && requested.Port != nil && *saved.Port == *requested.Port &&
+		saved.Username != nil && requested.Username != nil && *saved.Username == *requested.Username
 }

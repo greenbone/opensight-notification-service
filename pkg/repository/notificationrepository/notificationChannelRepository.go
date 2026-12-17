@@ -85,7 +85,9 @@ func buildUpdateNotificationChannelQuery(in models.NotificationChannel) string {
             is_tls_enforced = :is_tls_enforced,
             username = :username,`
 
-	if in.Password != nil {
+	if in.IsAuthenticationRequired != nil && !*in.IsAuthenticationRequired {
+		query += `password = NULL,`
+	} else if in.Password != nil {
 		query += `password = :password,`
 	}
 

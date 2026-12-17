@@ -70,6 +70,16 @@ func (s *notificationChannelService) UpdateNotificationChannel(
 	id string,
 	channelIn models.NotificationChannel,
 ) (models.NotificationChannel, error) {
+	if channelIn.ChannelType == models.ChannelTypeMail && needsMailPassword(channelIn) {
+		saved, err := s.store.GetNotificationChannelByIdAndType(ctx, id, models.ChannelTypeMail)
+		if err != nil {
+			return models.NotificationChannel{}, err
+		}
+		if !canReuseMailPassword(saved, channelIn) {
+			return models.NotificationChannel{}, ErrMailPasswordRequired
+		}
+		channelIn.Password = nil
+	}
 	notificationChannel, err := s.store.UpdateNotificationChannel(ctx, id, channelIn)
 	if err != nil {
 		return models.NotificationChannel{}, err

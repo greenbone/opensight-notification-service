@@ -5,6 +5,8 @@
 package mailcontroller
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -120,28 +122,44 @@ func TestCheckMailServer(t *testing.T) {
 			}`)
 	})
 
-	t.Run("return the error if the mail server check fails", func(t *testing.T) {
-		engine, notificationChannelServicer := setup(t)
+	for _, tc := range []struct {
+		err   error
+		title string
+	}{
+		{notificationchannelservice.ErrMailServerUnreachable, "Server is unreachable"},
+		{notificationchannelservice.ErrMailAuthRequired, "SMTP authentication is required. Enable SMTP authentication and enter your credentials."},
+		{notificationchannelservice.ErrMailAuthTemporary, "SMTP authentication is temporarily unavailable. Try again later."},
+		{notificationchannelservice.ErrMailSenderRejected, "The SMTP server rejected the sender address. Check the address and sending permissions."},
+		{notificationchannelservice.ErrMailAuth, "SMTP authentication failed. Check your username and password."},
+		{notificationchannelservice.ErrMailAuthUnsupported, "No compatible SMTP authentication method. Check the server and TLS settings."},
+		{notificationchannelservice.ErrMailDNS, "Could not resolve the SMTP server hostname"},
+		{notificationchannelservice.ErrMailTimeout, "SMTP connection timed out"},
+		{notificationchannelservice.ErrMailTLS, "SMTP TLS negotiation failed"},
+		{notificationchannelservice.ErrMailSMTP, "SMTP handshake failed"},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			engine, notificationChannelServicer := setup(t)
 
-		notificationChannelServicer.EXPECT().CheckNotificationChannelConnectivity(mock.Anything, mock.Anything).
-			Return(notificationchannelservice.ErrMailServerUnreachable)
+			notificationChannelServicer.EXPECT().CheckNotificationChannelConnectivity(mock.Anything, mock.Anything).
+				Return(errors.Join(errors.New("internal details"), tc.err))
 
-		httpassert.New(t, engine).
-			Post("/notification-channel/mail/check").
-			Content(`{
+			httpassert.New(t, engine).
+				Post("/notification-channel/mail/check").
+				Content(`{
 				"domain": "example.com",
 				"port": 123,
 				"isAuthenticationRequired": false,
 				"isTlsEnforced": false
 			}`).
-			AuthJwt(integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin)).
-			Expect().
-			StatusCode(http.StatusUnprocessableEntity).
-			Json(`{
+				AuthJwt(integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin)).
+				Expect().
+				StatusCode(http.StatusUnprocessableEntity).
+				Json(fmt.Sprintf(`{
 				"type": "greenbone/generic-error",
-				"title": "Server is unreachable"
-			}`)
-	})
+				"title": %q
+			}`, tc.title))
+		})
+	}
 }
 
 func TestCheckMailServer_Permissions(t *testing.T) {

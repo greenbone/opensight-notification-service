@@ -166,6 +166,8 @@ definitions:
         type: string
       port:
         type: integer
+      senderEmailAddress:
+        type: string
       username:
         type: string
     type: object
@@ -183,6 +185,8 @@ definitions:
         type: string
       port:
         type: integer
+      senderEmailAddress:
+        type: string
       username:
         type: string
     type: object

@@ -129,3 +129,37 @@ func TestIntegration_MailController_Negative_Cases(t *testing.T) {
 			StatusCode(http.StatusUnprocessableEntity)
 	})
 }
+
+func TestIntegration_MailCredentialChanges(t *testing.T) {
+	router, db := setupTestRouter(t)
+	defer db.Close() //nolint:errcheck // Test database cleanup error is not actionable.
+	jwt := integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin)
+	request := httpassert.New(t, router)
+	channel := testhelper.GetValidMailNotificationChannel()
+	channel.Password = nil
+	path := "/notification-channel/mail"
+	request.Post(path).AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusUnprocessableEntity)
+	channel.Password = new("secret")
+	channel.Port = 1025
+	channel.MaxEmailIncludeSizeMb = new(1000)
+	channel.MaxEmailAttachmentSizeMb = new(0)
+	request.Post(path).AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusBadRequest)
+	channel.MaxEmailAttachmentSizeMb = nil
+	var id string
+	request.Post(path).AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusCreated).
+		JsonPath("$.id", httpassert.ExtractTo(&id)).JsonPath("$.port", float64(1025)).JsonPath("$.maxEmailIncludeSizeMb", float64(1000))
+	path += "/" + id
+	channel.Password = nil
+	channel.Domain = "different.example.com"
+	request.Post(path+"/check").AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusUnprocessableEntity).
+		JsonPath("$.title", "Enter the SMTP password for this server and username.")
+	request.Put(path).AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusUnprocessableEntity)
+	channel.Password = new("replacement")
+	request.Put(path).AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusOK)
+	channel.IsAuthenticationRequired = false
+	channel.Password = nil
+	request.Put(path).AuthJwt(jwt).JsonContentObject(channel).Expect().StatusCode(http.StatusOK)
+	var cleared bool
+	require.NoError(t, db.QueryRow("SELECT username IS NULL AND password IS NULL FROM notification_service.notification_channel WHERE id = $1", id).Scan(&cleared))
+	require.True(t, cleared)
+}

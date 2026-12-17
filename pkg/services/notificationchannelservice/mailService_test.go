@@ -1,0 +1,283 @@
+// SPDX-FileCopyrightText: 2026 Greenbone AG <https://greenbone.net>
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package notificationchannelservice
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"net/textproto"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/greenbone/opensight-notification-service/pkg/models"
+	"github.com/stretchr/testify/require"
+	"github.com/wneessen/go-mail"
+)
+
+func TestMailConnectionCheck(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		enforced bool
+		greeting string
+		hello    string
+		want     error
+	}{
+		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", nil},
+		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", ErrMailTLS},
+		{"implicit TLS against plaintext", true, "220 localhost", "", ErrMailTLS},
+		{"SMTP greeting rejected", false, "421 unavailable", "", ErrMailSMTP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer listener.Close()
+			go func() {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+				fmt.Fprintf(conn, "%s\r\n", tc.greeting)
+				scanner := bufio.NewScanner(conn)
+				for scanner.Scan() {
+					switch {
+					case strings.HasPrefix(scanner.Text(), "EHLO "):
+						fmt.Fprintf(conn, "%s\r\n", tc.hello)
+					case scanner.Text() == "STARTTLS":
+						fmt.Fprint(conn, "454 TLS unavailable\r\n")
+						return
+					case scanner.Text() == "QUIT":
+						fmt.Fprint(conn, "221 bye\r\n")
+						return
+					default:
+						return
+					}
+				}
+			}()
+			err = NewMailService().ConnectionCheck(t.Context(), models.NotificationChannel{
+				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port), IsTlsEnforced: &tc.enforced,
+			})
+			require.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func TestMailConnectionError(t *testing.T) {
+	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: &net.DNSError{}}), ErrMailDNS)
+	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}), ErrMailTimeout)
+	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: net.ErrClosed}), ErrMailServerUnreachable)
+}
+
+func TestMailDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name, username, password string
+		want                     error
+	}{
+		{"authenticated delivery", "user", "pass", nil},
+		{"wrong password", "user", "wrong", ErrMailAuth},
+		{"wrong username", "wrong", "pass", ErrMailAuth},
+		{"both wrong", "wrong", "wrong", ErrMailAuth},
+		{"missing username", "", "pass", ErrMailAuth},
+		{"missing password", "user", "", ErrMailAuth},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer listener.Close()
+			delivered := make(chan string, 1)
+			go func() {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+				server := textproto.NewConn(conn)
+				_ = server.PrintfLine("220 localhost")
+				for {
+					line, err := server.ReadLine()
+					if err != nil {
+						return
+					}
+					switch {
+					case strings.HasPrefix(line, "EHLO "):
+						_ = server.PrintfLine("250-localhost\r\n250 AUTH CRAM-MD5")
+					case line == "AUTH CRAM-MD5":
+						_ = server.PrintfLine("334 dGVzdA==")
+						response, _ := server.ReadLine()
+						// CRAM-MD5 response for user/pass and the challenge "test".
+						if response != "dXNlciAxYjk5YjI1MjNkYTFjN2U4ZTI4YTI4MDIxZjk4MTA5ZQ==" {
+							_ = server.PrintfLine("535 authentication failed")
+						} else {
+							_ = server.PrintfLine("235 authenticated")
+						}
+					case strings.HasPrefix(line, "MAIL FROM:<sender@example.com>"), line == "RCPT TO:<recipient@example.com>", line == "NOOP", line == "RSET":
+						_ = server.PrintfLine("250 OK")
+					case line == "DATA":
+						_ = server.PrintfLine("354 send message")
+						body, _ := server.ReadDotBytes()
+						delivered <- string(body)
+						_ = server.PrintfLine("250 accepted")
+					case line == "QUIT":
+						_ = server.PrintfLine("221 bye")
+						return
+					default:
+						_ = server.PrintfLine("500 unexpected command")
+					}
+				}
+			}()
+			channel := models.NotificationChannel{
+				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port),
+				SenderEmailAddress: new("sender@example.com"), IsAuthenticationRequired: new(true),
+				Username: &tc.username, Password: &tc.password, MaxEmailIncludeSizeMb: new(1),
+			}
+			if tc.want != nil {
+				err = NewMailService().ConnectionCheck(t.Context(), channel)
+			} else {
+				err = NewMailService().SendMail(t.Context(), channel, "recipient@example.com", "Test subject", "test body")
+			}
+			require.ErrorIs(t, err, tc.want)
+			if tc.want == nil {
+				require.Len(t, delivered, 1)
+				body := <-delivered
+				require.Contains(t, body, "sender@example.com")
+				require.Contains(t, body, "Test subject")
+				require.Contains(t, body, "test body")
+			}
+		})
+	}
+}
+
+func TestMailSizeLimits(t *testing.T) {
+	msg := mail.NewMsg()
+	msg.SetBodyString(mail.TypeTextHTML, "body")
+	channel := models.NotificationChannel{MaxEmailAttachmentSizeMb: new(1), MaxEmailIncludeSizeMb: new(2)}
+	require.NoError(t, msg.AttachReader("a.txt", strings.NewReader(strings.Repeat("x", 500000))))
+	require.NoError(t, msg.AttachReader("b.txt", strings.NewReader(strings.Repeat("x", 500000))))
+	require.NoError(t, checkMailSize(msg, channel))
+	channel.MaxEmailIncludeSizeMb = new(1)
+	require.ErrorIs(t, checkMailSize(msg, channel), ErrMailTooLarge)
+	require.NoError(t, msg.AttachReader("c.txt", strings.NewReader("x")))
+	require.ErrorIs(t, checkMailSize(msg, channel), ErrAttachmentsTooLarge)
+	require.NoError(t, checkMailSize(msg, models.NotificationChannel{}))
+	channel.Domain = new("localhost")
+	channel.Port = new(1025)
+	channel.SenderEmailAddress = new("sender@example.com")
+	err := NewMailService().SendMail(t.Context(), channel, "recipient@example.com", "subject", strings.Repeat("x", 1000000))
+	require.ErrorIs(t, err, ErrMailTooLarge)
+}
+
+func TestMailTLS(t *testing.T) {
+	// Reuse the standard library's localhost certificate without disabling verification.
+	fixture := httptest.NewTLSServer(nil)
+	defer fixture.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(fixture.Certificate())
+	for name, implicit := range map[string]bool{"implicit TLS": true, "opportunistic STARTTLS": false} {
+		t.Run(name, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer listener.Close()
+			go func() {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+				if !implicit {
+					plain := textproto.NewConn(conn)
+					_ = plain.PrintfLine("220 localhost")
+					if line, _ := plain.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
+						return
+					}
+					_ = plain.PrintfLine("250-localhost\r\n250 STARTTLS")
+					if line, _ := plain.ReadLine(); line != "STARTTLS" {
+						return
+					}
+					_ = plain.PrintfLine("220 ready")
+				}
+				secure := textproto.NewConn(tls.Server(conn, fixture.TLS))
+				if implicit {
+					_ = secure.PrintfLine("220 localhost")
+				}
+				if line, _ := secure.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
+					return
+				}
+				_ = secure.PrintfLine("250 localhost")
+				if line, _ := secure.ReadLine(); line == "QUIT" {
+					_ = secure.PrintfLine("221 bye")
+				}
+			}()
+			client, err := (&mailService{}).createClient(models.NotificationChannel{
+				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port), IsTlsEnforced: &implicit,
+			})
+			require.NoError(t, err)
+			require.NoError(t, client.SetTLSConfig(&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}))
+			require.NoError(t, client.DialWithContext(t.Context()))
+			require.NoError(t, client.Close())
+		})
+	}
+}
+
+func TestMailSenderCheck(t *testing.T) {
+	for _, tc := range []struct {
+		reply string
+		want  error
+	}{
+		{"250 OK", nil},
+		{"530 Authentication required", ErrMailAuthRequired},
+		{"530 Must issue STARTTLS first", ErrMailTLS},
+		{"553 Sender not authorized", ErrMailSenderRejected},
+	} {
+		t.Run(tc.reply, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer listener.Close()
+			commands := make(chan string, 3)
+			go func() {
+				defer close(commands)
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+				server := textproto.NewConn(conn)
+				_ = server.PrintfLine("220 localhost")
+				for _, reply := range []string{"250 localhost", tc.reply, "221 bye"} {
+					line, err := server.ReadLine()
+					if err != nil {
+						return
+					}
+					commands <- line
+					_ = server.PrintfLine("%s", reply)
+				}
+			}()
+			err = NewMailService().ConnectionCheck(t.Context(), models.NotificationChannel{
+				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port),
+				SenderEmailAddress: new("sender@example.com"), IsAuthenticationRequired: new(false),
+				Username: new("stale"), Password: new("stale"),
+			})
+			require.ErrorIs(t, err, tc.want)
+			require.True(t, strings.HasPrefix(<-commands, "EHLO "))
+			require.Equal(t, "MAIL FROM:<sender@example.com>", <-commands)
+			require.Equal(t, "QUIT", <-commands)
+		})
+	}
+}
+
+func TestTemporaryAuthenticationError(t *testing.T) {
+	reply := &textproto.Error{Code: 454, Msg: "Temporary authentication failure"}
+	require.ErrorIs(t, mailConnectionError(fmt.Errorf("SMTP AUTH failed: %w", reply)), ErrMailAuthTemporary)
+	require.ErrorIs(t, mailConnectionError(reply), ErrMailTLS)
+}

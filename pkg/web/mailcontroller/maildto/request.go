@@ -1,6 +1,7 @@
 package maildto
 
 import (
+	"math"
 	"net/mail"
 	"strings"
 
@@ -12,6 +13,7 @@ import (
 // CheckMailServerRequest check mail server request
 type CheckMailServerRequest struct {
 	Domain                   string `json:"domain"`
+	SenderEmailAddress       string `json:"senderEmailAddress,omitempty"`
 	Port                     int    `json:"port"`
 	IsAuthenticationRequired bool   `json:"isAuthenticationRequired" default:"false"`
 	IsTlsEnforced            bool   `json:"isTlsEnforced" default:"false"`
@@ -22,6 +24,7 @@ type CheckMailServerRequest struct {
 func (v CheckMailServerRequest) ToModel() models.NotificationChannel {
 	return models.NotificationChannel{
 		Domain:                   &v.Domain,
+		SenderEmailAddress:       &v.SenderEmailAddress,
 		Port:                     &v.Port,
 		IsAuthenticationRequired: &v.IsAuthenticationRequired,
 		IsTlsEnforced:            &v.IsTlsEnforced,
@@ -40,15 +43,13 @@ func (v CheckMailServerRequest) Validate() models.ValidationErrors {
 	if v.Domain == "" {
 		errors["domain"] = translation.MailhubIsRequired
 	}
-	if v.Port == 0 {
-		errors["port"] = translation.PortIsRequired
-	}
+	validateMailPort(v.Port, errors)
 
 	if v.IsAuthenticationRequired {
-		if v.Username == "" {
+		if strings.TrimSpace(v.Username) == "" {
 			errors["username"] = translation.UsernameIsRequired
 		}
-		if v.Password == "" {
+		if strings.TrimSpace(v.Password) == "" {
 			errors["password"] = translation.PasswordIsRequired
 		}
 	}
@@ -58,22 +59,24 @@ func (v CheckMailServerRequest) Validate() models.ValidationErrors {
 
 // CheckMailServerEntityRequest check mail server entity request
 type CheckMailServerEntityRequest struct {
-	Domain                   string `json:"domain"`
-	Port                     int    `json:"port"`
-	IsAuthenticationRequired bool   `json:"isAuthenticationRequired" default:"false"`
-	IsTlsEnforced            bool   `json:"isTlsEnforced" default:"false"`
-	Username                 string `json:"username"`
-	Password                 string `json:"password"`
+	Domain                   string  `json:"domain"`
+	SenderEmailAddress       string  `json:"senderEmailAddress,omitempty"`
+	Port                     int     `json:"port"`
+	IsAuthenticationRequired bool    `json:"isAuthenticationRequired" default:"false"`
+	IsTlsEnforced            bool    `json:"isTlsEnforced" default:"false"`
+	Username                 string  `json:"username"`
+	Password                 *string `json:"password"`
 }
 
 func (v CheckMailServerEntityRequest) ToModel() models.NotificationChannel {
 	return models.NotificationChannel{
 		Domain:                   &v.Domain,
+		SenderEmailAddress:       &v.SenderEmailAddress,
 		Port:                     &v.Port,
 		IsAuthenticationRequired: &v.IsAuthenticationRequired,
 		IsTlsEnforced:            &v.IsTlsEnforced,
 		Username:                 &v.Username,
-		Password:                 &v.Password,
+		Password:                 v.Password,
 	}
 }
 
@@ -87,12 +90,13 @@ func (v CheckMailServerEntityRequest) Validate() models.ValidationErrors {
 	if v.Domain == "" {
 		errs["domain"] = translation.MailhubIsRequired
 	}
-	if v.Port < 1 || v.Port > 65535 {
-		errs["port"] = translation.PortIsRequired
-	}
+	validateMailPort(v.Port, errs)
 
 	if v.IsAuthenticationRequired {
-		if v.Username == "" {
+		if v.Password != nil && strings.TrimSpace(*v.Password) == "" {
+			errs["password"] = translation.PasswordIsRequired
+		}
+		if strings.TrimSpace(v.Username) == "" {
 			errs["username"] = translation.UsernameIsRequired
 		}
 	}
@@ -119,6 +123,9 @@ func (r *MailNotificationChannelRequest) Cleanup() {
 	r.Domain = strings.TrimSpace(r.Domain)
 	r.SenderEmailAddress = strings.TrimSpace(r.SenderEmailAddress)
 	r.ChannelName = strings.TrimSpace(r.ChannelName)
+	if !r.IsAuthenticationRequired {
+		r.Username, r.Password = nil, nil
+	}
 }
 
 func (r MailNotificationChannelRequest) Validate() models.ValidationErrors {
@@ -128,9 +135,7 @@ func (r MailNotificationChannelRequest) Validate() models.ValidationErrors {
 		errMap["domain"] = translation.MailhubIsRequired
 	}
 
-	if r.Port < 1 || r.Port > 65535 {
-		errMap["port"] = translation.PortIsRequired
-	}
+	validateMailPort(r.Port, errMap)
 
 	if r.SenderEmailAddress == "" {
 		errMap["senderEmailAddress"] = translation.MailSenderIsRequired
@@ -142,9 +147,32 @@ func (r MailNotificationChannelRequest) Validate() models.ValidationErrors {
 		errMap["senderEmailAddress"] = translation.ValidEmailSenderIsRequired
 	}
 
+	if r.IsAuthenticationRequired && (r.Username == nil || strings.TrimSpace(*r.Username) == "") {
+		errMap["username"] = translation.UsernameIsRequired
+	}
+	if r.IsAuthenticationRequired && r.Password != nil && strings.TrimSpace(*r.Password) == "" {
+		errMap["password"] = translation.PasswordIsRequired
+	}
+	for field, limit := range map[string]*int{
+		"maxEmailAttachmentSizeMb": r.MaxEmailAttachmentSizeMb,
+		"maxEmailIncludeSizeMb":    r.MaxEmailIncludeSizeMb,
+	} {
+		if limit != nil && (*limit < 1 || *limit > math.MaxInt32) {
+			errMap[field] = translation.InvalidMailSize
+		}
+	}
+
 	if r.ChannelName == "" {
 		errMap["channelName"] = translation.ChannelNameIsRequired
 	}
 
 	return errMap
+}
+
+func validateMailPort(port int, errs models.ValidationErrors) {
+	if port == 0 {
+		errs["port"] = translation.PortIsRequired
+	} else if port < 1 || port > 65535 {
+		errs["port"] = translation.InvalidMailPort
+	}
 }

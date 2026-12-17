@@ -47,11 +47,7 @@ func (mc *MailController) configureMappings(r errmap.ErrorRegistry) {
 		http.StatusInternalServerError,
 		errorResponses.ErrorInternalResponse,
 	)
-	r.Register(
-		notificationchannelservice.ErrMailServerUnreachable,
-		http.StatusUnprocessableEntity,
-		errorResponses.NewErrorGenericResponse("Server is unreachable"),
-	)
+	registerMailConnectionErrors(r)
 }
 
 func (mc *MailController) registerRoutes(router gin.IRouter, auth gin.HandlerFunc) {
