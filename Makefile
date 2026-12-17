@@ -1,4 +1,5 @@
-all: generate-code api-docs lint build test
+.PHONY: all
+all: generate-code api-docs lint govulncheck build patch-coverage ## generate code and docs, run checks, build and test
 
 SWAG = github.com/swaggo/swag/cmd/swag@v1.16.6
 MOCKERY = github.com/vektra/mockery/v3@v3.9.0
@@ -6,7 +7,7 @@ GOLANGCI-LINT = github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 GOVULNCHECK = golang.org/x/vuln/cmd/govulncheck@v1.9.0
 
 .PHONY: govulncheck
-govulncheck:
+govulncheck: ## check for known vulnerabilities
 	go run $(GOVULNCHECK) ./...
 
 .PHONY: help
@@ -15,7 +16,7 @@ help: ## show this help.
 
 .PHONY: lint
 lint: ## lint code
-	@echo "\033[36m  Format code  \033[0m"
+	@echo "\033[36m  Lint code  \033[0m"
 	go run $(GOLANGCI-LINT) run
 
 .PHONY: install-code-generation-tools
@@ -44,6 +45,16 @@ build: ## build app
 test: start-postgres-test-service ## run all tests
 	@echo "\033[36m  Run tests  \033[0m"
 	go test ./... -coverprofile=cov-unit-tests.txt
+
+COVERAGE_BASE ?= origin/main
+# Match the patch target in codecov.yml.
+PATCH_COVERAGE ?= 80
+
+.PHONY: patch-coverage
+patch-coverage: test ## estimate coverage of changed Go lines
+	@base=$$(git merge-base HEAD "$(COVERAGE_BASE)") && \
+	diff=$$(git diff --no-color --unified=0 "$$base" -- '*.go' ':!**/mocks/**') && \
+	printf '%s\n' "$$diff" | awk -v module="$$(go list -m)" -v target=$(PATCH_COVERAGE) -f scripts/patch-coverage.awk - cov-unit-tests.txt
 
 .PHONY: start-services
 start-services: ## start service and dependencies with docker

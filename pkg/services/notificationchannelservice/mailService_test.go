@@ -38,25 +38,25 @@ func TestMailConnectionCheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
-			defer listener.Close()
+			defer func() { require.NoError(t, listener.Close()) }()
 			go func() {
 				conn, err := listener.Accept()
 				if err != nil {
 					return
 				}
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-				fmt.Fprintf(conn, "%s\r\n", tc.greeting)
+				_, _ = fmt.Fprintf(conn, "%s\r\n", tc.greeting)
 				scanner := bufio.NewScanner(conn)
 				for scanner.Scan() {
 					switch {
 					case strings.HasPrefix(scanner.Text(), "EHLO "):
-						fmt.Fprintf(conn, "%s\r\n", tc.hello)
+						_, _ = fmt.Fprintf(conn, "%s\r\n", tc.hello)
 					case scanner.Text() == "STARTTLS":
-						fmt.Fprint(conn, "454 TLS unavailable\r\n")
+						_, _ = fmt.Fprint(conn, "454 TLS unavailable\r\n")
 						return
 					case scanner.Text() == "QUIT":
-						fmt.Fprint(conn, "221 bye\r\n")
+						_, _ = fmt.Fprint(conn, "221 bye\r\n")
 						return
 					default:
 						return
@@ -92,14 +92,14 @@ func TestMailDelivery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
-			defer listener.Close()
+			defer func() { require.NoError(t, listener.Close()) }()
 			delivered := make(chan string, 1)
 			go func() {
 				conn, err := listener.Accept()
 				if err != nil {
 					return
 				}
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 				server := textproto.NewConn(conn)
 				_ = server.PrintfLine("220 localhost")
@@ -186,13 +186,13 @@ func TestMailTLS(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
-			defer listener.Close()
+			defer func() { require.NoError(t, listener.Close()) }()
 			go func() {
 				conn, err := listener.Accept()
 				if err != nil {
 					return
 				}
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 				if !implicit {
 					plain := textproto.NewConn(conn)
@@ -242,7 +242,7 @@ func TestMailSenderCheck(t *testing.T) {
 		t.Run(tc.reply, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
-			defer listener.Close()
+			defer func() { require.NoError(t, listener.Close()) }()
 			commands := make(chan string, 3)
 			go func() {
 				defer close(commands)
@@ -250,7 +250,7 @@ func TestMailSenderCheck(t *testing.T) {
 				if err != nil {
 					return
 				}
-				defer conn.Close()
+				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
 				server := textproto.NewConn(conn)
 				_ = server.PrintfLine("220 localhost")

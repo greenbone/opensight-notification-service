@@ -1548,6 +1548,9 @@ const docTemplatenotificationservice = `{
                 "port": {
                     "type": "integer"
                 },
+                "senderEmailAddress": {
+                    "type": "string"
+                },
                 "username": {
                     "type": "string"
                 }
@@ -1572,6 +1575,9 @@ const docTemplatenotificationservice = `{
                 },
                 "port": {
                     "type": "integer"
+                },
+                "senderEmailAddress": {
+                    "type": "string"
                 },
                 "username": {
                     "type": "string"

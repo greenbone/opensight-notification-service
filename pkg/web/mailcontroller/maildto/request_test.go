@@ -36,3 +36,29 @@ func TestMailCredentialValidation(t *testing.T) {
 		require.Equal(t, translation.PasswordIsRequired, save.Validate()["password"])
 	}
 }
+
+func TestMailRequestCleanupAndLimits(t *testing.T) {
+	request := MailNotificationChannelRequest{
+		Domain: " localhost ", Port: 1025, ChannelName: " mail ", SenderEmailAddress: " sender@example.com ",
+		Username: new("stale"), Password: new("stale"), MaxEmailAttachmentSizeMb: new(0), MaxEmailIncludeSizeMb: new(-1),
+	}
+	request.Cleanup()
+	require.Nil(t, request.Username)
+	require.Nil(t, request.Password)
+	require.Equal(t, "localhost", request.Domain)
+	require.Equal(t, "sender@example.com", request.SenderEmailAddress)
+	errs := request.Validate()
+	require.Equal(t, translation.InvalidMailSize, errs["maxEmailAttachmentSizeMb"])
+	require.Equal(t, translation.InvalidMailSize, errs["maxEmailIncludeSizeMb"])
+	request.MaxEmailAttachmentSizeMb = nil
+	request.MaxEmailIncludeSizeMb = new(1000)
+	require.Empty(t, request.Validate())
+}
+
+func TestConnectionChecksForwardSender(t *testing.T) {
+	const sender = "sender@example.com"
+	create := CheckMailServerRequest{SenderEmailAddress: sender}
+	edit := CheckMailServerEntityRequest{SenderEmailAddress: sender}
+	require.Equal(t, sender, *create.ToModel().SenderEmailAddress)
+	require.Equal(t, sender, *edit.ToModel().SenderEmailAddress)
+}
