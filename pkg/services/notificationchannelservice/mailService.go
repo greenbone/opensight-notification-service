@@ -8,11 +8,13 @@ import (
 	"net"
 	stdmail "net/mail"
 	"net/textproto"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/greenbone/opensight-notification-service/pkg/models"
 	"github.com/wneessen/go-mail"
+	"github.com/wneessen/go-mail/smtp"
 )
 
 var (
@@ -68,10 +70,6 @@ func (m *mailService) SendMail(
 		return err
 	}
 
-	defer func() {
-		_ = client.Close()
-	}()
-
 	message := mail.NewMsg()
 	if err := message.From(*mailServer.SenderEmailAddress); err != nil {
 		return errors.Join(err, ErrCreatingMailMessage)
@@ -86,11 +84,15 @@ func (m *mailService) SendMail(
 	if err := checkMailSize(message, mailServer); err != nil {
 		return err
 	}
-	err = client.DialAndSendWithContext(ctx, message)
+	session, err := dialSMTP(ctx, client, mailServer)
 	if err != nil {
 		return errors.Join(err, ErrSendingEmail)
 	}
-
+	sendErr := client.SendWithSMTPClient(session, message)
+	err = errors.Join(sendErr, client.CloseWithSMTPClient(session))
+	if err != nil {
+		return errors.Join(err, ErrSendingEmail)
+	}
 	return nil
 }
 
@@ -130,9 +132,9 @@ func (m *mailService) ConnectionCheck(ctx context.Context, mailServer models.Not
 		return err
 	}
 
-	smtpClient, err := client.DialToSMTPClientWithContext(ctx)
+	smtpClient, err := dialSMTP(ctx, client, mailServer)
 	if err != nil {
-		return errors.Join(err, mailConnectionError(err))
+		return err
 	}
 	defer func() { _ = smtpClient.Quit() }()
 
@@ -175,16 +177,6 @@ func mailConnectionError(err error) error {
 	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
 		return ErrMailTLS
 	}
-	// go-mail wraps AUTH replies but returns a plain error when AUTH is absent.
-	if errors.Is(err, mail.ErrNoSupportedAuthDiscovered) || err.Error() == "server does not support SMTP AUTH" {
-		return ErrMailAuthUnsupported
-	}
-	if strings.HasPrefix(err.Error(), "SMTP AUTH failed:") {
-		if reply, ok := errors.AsType[*textproto.Error](err); ok && reply.Code >= 400 && reply.Code < 500 {
-			return ErrMailAuthTemporary
-		}
-		return ErrMailAuth
-	}
 	// SMTP status 454 indicates temporary TLS unavailability during STARTTLS.
 	if e, ok := errors.AsType[*textproto.Error](err); ok && e.Code == 454 {
 		return ErrMailTLS
@@ -216,19 +208,6 @@ func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail
 		if mailServer.Username == nil || strings.TrimSpace(*mailServer.Username) == "" || mailServer.Password == nil || strings.TrimSpace(*mailServer.Password) == "" {
 			return nil, ErrMailAuth
 		}
-		// Auto-discovery excludes PLAIN and LOGIN if optional STARTTLS is unavailable.
-		auth := mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover)
-		if enforceTLS {
-			// Exchange can advertise NTLM alongside LOGIN, but the channel has
-			// no NT domain. Prefer password authentication over NTLM after TLS.
-			auth = mail.WithOpportunisticSMTPAuth(
-				mail.SMTPAuthSCRAMSHA256PLUS, mail.SMTPAuthSCRAMSHA256,
-				mail.SMTPAuthSCRAMSHA1PLUS, mail.SMTPAuthSCRAMSHA1,
-				mail.SMTPAuthPlain, mail.SMTPAuthLogin,
-			)
-		}
-		options = append(options, auth,
-			mail.WithUsername(*mailServer.Username), mail.WithPassword(*mailServer.Password))
 	}
 
 	client, err := mail.NewClient(
@@ -239,4 +218,64 @@ func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail
 		return nil, errors.Join(err, ErrCreateMailClient)
 	}
 	return client, nil
+}
+
+// dialSMTP selects authentication after EHLO and any STARTTLS upgrade.
+// Both connection checks and delivery make at most one authentication attempt.
+func dialSMTP(ctx context.Context, client *mail.Client, channel models.NotificationChannel) (*smtp.Client, error) {
+	session, err := client.DialToSMTPClientWithContext(ctx)
+	if err != nil {
+		return nil, errors.Join(err, mailConnectionError(err))
+	}
+	if channel.IsAuthenticationRequired == nil || !*channel.IsAuthenticationRequired {
+		return session, nil
+	}
+
+	_, advertised := session.Extension("AUTH")
+	state, _ := session.TLSConnectionState()
+	auth := smtpAuth(advertised, state, channel)
+	if auth == nil {
+		_ = client.CloseWithSMTPClient(session)
+		return nil, ErrMailAuthUnsupported
+	}
+	if err := session.Auth(auth); err != nil {
+		_ = session.Close()
+		return nil, mailAuthError(err)
+	}
+	return session, nil
+}
+
+func mailAuthError(err error) error {
+	if reply, ok := errors.AsType[*textproto.Error](err); ok && reply.Code >= 400 && reply.Code < 500 {
+		return errors.Join(err, ErrMailAuthTemporary)
+	}
+	return errors.Join(err, ErrMailAuth)
+}
+
+// Keep go-mail's SCRAM preference. On encrypted sessions prefer PLAIN and
+// LOGIN over NTLM because SMTP channels have no NT domain setting.
+func smtpAuth(advertised string, state tls.ConnectionState, channel models.NotificationChannel) smtp.Auth {
+	methods := strings.Fields(strings.ToUpper(advertised))
+	offers := func(method mail.SMTPAuthType) bool { return slices.Contains(methods, string(method)) }
+	user, password := *channel.Username, *channel.Password
+	switch {
+	case state.HandshakeComplete && offers(mail.SMTPAuthSCRAMSHA256PLUS):
+		return smtp.ScramSHA256PlusAuth(user, password, &state)
+	case offers(mail.SMTPAuthSCRAMSHA256):
+		return smtp.ScramSHA256Auth(user, password)
+	case state.HandshakeComplete && offers(mail.SMTPAuthSCRAMSHA1PLUS):
+		return smtp.ScramSHA1PlusAuth(user, password, &state)
+	case offers(mail.SMTPAuthSCRAMSHA1):
+		return smtp.ScramSHA1Auth(user, password)
+	case state.HandshakeComplete && offers(mail.SMTPAuthPlain):
+		return smtp.PlainAuth("", user, password, *channel.Domain, false)
+	case state.HandshakeComplete && offers(mail.SMTPAuthLogin):
+		return smtp.LoginAuth(user, password, *channel.Domain, false)
+	case offers(mail.SMTPAuthNTLM):
+		return smtp.NTLMAuth(user, password, "")
+	case offers(mail.SMTPAuthCramMD5):
+		return smtp.CRAMMD5Auth(user, password)
+	default:
+		return nil
+	}
 }

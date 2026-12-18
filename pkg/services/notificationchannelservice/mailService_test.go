@@ -22,6 +22,7 @@ import (
 	"github.com/greenbone/opensight-notification-service/pkg/models"
 	"github.com/stretchr/testify/require"
 	"github.com/wneessen/go-mail"
+	"github.com/wneessen/go-mail/smtp"
 )
 
 func TestMailConnectionCheck(t *testing.T) {
@@ -31,13 +32,15 @@ func TestMailConnectionCheck(t *testing.T) {
 		greeting string
 		hello    string
 		sender   string
+		auth     bool
 		want     error
 	}{
-		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", "", nil},
-		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", ErrMailTLS},
-		{"mandatory STARTTLS missing", true, "220 localhost", "250 localhost", "", ErrMailTLS},
-		{"SMTP greeting rejected", false, "421 unavailable", "", "", ErrMailSMTP},
-		{"malformed sender", false, "220 localhost", "250 localhost", "invalid", ErrMailSenderRejected},
+		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", "", false, nil},
+		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", false, ErrMailTLS},
+		{"mandatory STARTTLS missing", true, "220 localhost", "250 localhost", "", false, ErrMailTLS},
+		{"SMTP greeting rejected", false, "421 unavailable", "", "", false, ErrMailSMTP},
+		{"malformed sender", false, "220 localhost", "250 localhost", "invalid", false, ErrMailSenderRejected},
+		{"plaintext must not use password auth", false, "220 localhost", "250-localhost\r\n250 AUTH LOGIN PLAIN", "", true, ErrMailAuthUnsupported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -69,18 +72,50 @@ func TestMailConnectionCheck(t *testing.T) {
 			}()
 			err = NewMailService().ConnectionCheck(t.Context(), models.NotificationChannel{
 				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port), IsTlsEnforced: &tc.enforced,
-				SenderEmailAddress: &tc.sender,
+				SenderEmailAddress:       &tc.sender,
+				IsAuthenticationRequired: &tc.auth, Username: new("user"), Password: new("pass"),
 			})
 			require.ErrorIs(t, err, tc.want)
 		})
 	}
 }
 
+func TestSMTPAuthSelection(t *testing.T) {
+	channel := models.NotificationChannel{Domain: new("smtp.example.test"), Username: new("user"), Password: new("pass")}
+	for _, tc := range []struct {
+		advertised string
+		encrypted  bool
+		want       string
+	}{
+		{"GSSAPI NTLM LOGIN PLAIN", true, "PLAIN"},
+		{"GSSAPI NTLM LOGIN", true, "LOGIN"},
+		{"GSSAPI NTLM LOGIN", false, "NTLM"},
+		{"LOGIN PLAIN", false, ""},
+		{"GSSAPI", true, ""},
+		{"NTLM LOGIN PLAIN SCRAM-SHA-256 SCRAM-SHA-256-PLUS", true, "SCRAM-SHA-256-PLUS"},
+		{"SCRAM-SHA-256-PLUS SCRAM-SHA-256 LOGIN", false, "SCRAM-SHA-256"},
+		{"LOGIN SCRAM-SHA-1-PLUS SCRAM-SHA-1", true, "SCRAM-SHA-1-PLUS"},
+		{"SCRAM-SHA-1-PLUS SCRAM-SHA-1 LOGIN", false, "SCRAM-SHA-1"},
+		{"PLAIN CRAM-MD5", false, "CRAM-MD5"},
+	} {
+		t.Run(fmt.Sprintf("TLS=%t/%s", tc.encrypted, tc.advertised), func(t *testing.T) {
+			auth := smtpAuth(tc.advertised, tls.ConnectionState{HandshakeComplete: tc.encrypted}, channel)
+			if tc.want == "" {
+				require.Nil(t, auth)
+				return
+			}
+			require.NotNil(t, auth)
+			method, _, err := auth.Start(&smtp.ServerInfo{Name: *channel.Domain, TLS: tc.encrypted, Auth: strings.Fields(tc.advertised)})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, method)
+		})
+	}
+}
+
 func TestMailConnectionError(t *testing.T) {
+	require.ErrorIs(t, mailConnectionError(tls.RecordHeaderError{Msg: "unexpected plaintext"}), ErrMailTLS)
 	require.ErrorIs(t, mailConnectionError(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), ErrMailTLS)
 	require.ErrorIs(t, mailConnectionError(errors.New("remote error: tls: handshake failure")), ErrMailTLS)
-	require.ErrorIs(t, mailConnectionError(mail.ErrNoSupportedAuthDiscovered), ErrMailAuthUnsupported)
-	require.ErrorIs(t, mailConnectionError(errors.New("server does not support SMTP AUTH")), ErrMailAuthUnsupported)
 	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: &net.DNSError{}}), ErrMailDNS)
 	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}), ErrMailTimeout)
 	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: net.ErrClosed}), ErrMailServerUnreachable)
@@ -89,14 +124,17 @@ func TestMailConnectionError(t *testing.T) {
 func TestMailDelivery(t *testing.T) {
 	for _, tc := range []struct {
 		name, username, password string
+		recipient                string
 		want                     error
 	}{
-		{"authenticated delivery", "user", "pass", nil},
-		{"wrong password", "user", "wrong", ErrMailAuth},
-		{"wrong username", "wrong", "pass", ErrMailAuth},
-		{"both wrong", "wrong", "wrong", ErrMailAuth},
-		{"missing username", "", "pass", ErrMailAuth},
-		{"missing password", "user", "", ErrMailAuth},
+		{"authenticated delivery", "user", "pass", "recipient@example.com", nil},
+		{"delivery rejected during authentication", "user", "wrong", "recipient@example.com", ErrMailAuth},
+		{"recipient rejected after authentication", "user", "pass", "unknown@example.com", ErrSendingEmail},
+		{"wrong password", "user", "wrong", "", ErrMailAuth},
+		{"wrong username", "wrong", "pass", "", ErrMailAuth},
+		{"both wrong", "wrong", "wrong", "", ErrMailAuth},
+		{"missing username", "", "pass", "", ErrMailAuth},
+		{"missing password", "user", "", "", ErrMailAuth},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -131,6 +169,8 @@ func TestMailDelivery(t *testing.T) {
 						}
 					case strings.HasPrefix(line, "MAIL FROM:<sender@example.com>"), line == "RCPT TO:<recipient@example.com>", line == "NOOP", line == "RSET":
 						_ = server.PrintfLine("250 OK")
+					case line == "RCPT TO:<unknown@example.com>":
+						_ = server.PrintfLine("550 unknown recipient")
 					case line == "DATA":
 						_ = server.PrintfLine("354 send message")
 						body, _ := server.ReadDotBytes()
@@ -149,12 +189,16 @@ func TestMailDelivery(t *testing.T) {
 				SenderEmailAddress: new("sender@example.com"), IsAuthenticationRequired: new(true),
 				Username: &tc.username, Password: &tc.password, MaxEmailIncludeSizeMb: new(1),
 			}
-			if tc.want != nil {
+			if tc.recipient == "" {
 				err = NewMailService().ConnectionCheck(t.Context(), channel)
 			} else {
-				err = NewMailService().SendMail(t.Context(), channel, "recipient@example.com", "Test subject", "test body")
+				err = NewMailService().SendMail(t.Context(), channel, tc.recipient, "Test subject", "test body")
 			}
 			require.ErrorIs(t, err, tc.want)
+			if tc.want != nil && tc.recipient != "" {
+				require.ErrorIs(t, err, ErrSendingEmail)
+				require.Empty(t, delivered)
+			}
 			if tc.want == nil {
 				require.Len(t, delivered, 1)
 				body := <-delivered
@@ -236,6 +280,7 @@ func TestMailTLS(t *testing.T) {
 		{"Exchange rejects LOGIN", 587, true, false, "535 authentication failed"},
 		{"mandatory STARTTLS on custom port", 1025, true, false, ""},
 		{"opportunistic STARTTLS", 25, false, false, ""},
+		{"opportunistic STARTTLS with Exchange LOGIN", 587, false, false, "235 authenticated"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -300,23 +345,24 @@ func TestMailTLS(t *testing.T) {
 				}
 				_ = secure.PrintfLine("221 bye")
 			}()
-			client, err := (&mailService{}).createClient(models.NotificationChannel{
+			channel := models.NotificationChannel{
 				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: &tc.enforce,
 				IsAuthenticationRequired: new(tc.authReply != ""), Username: new("user"), Password: new("pass"),
-			})
+			}
+			client, err := (&mailService{}).createClient(channel)
 			require.NoError(t, err)
 			// Select the policy using the configured port, then dial the local test listener.
 			require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client))
 			require.NoError(t, client.SetTLSConfig(&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}))
-			err = client.DialWithContext(t.Context())
+			session, err := dialSMTP(t.Context(), client, channel)
 			if strings.HasPrefix(tc.authReply, "535") {
 				require.Error(t, err)
-				require.ErrorIs(t, mailConnectionError(err), ErrMailAuth)
+				require.ErrorIs(t, err, ErrMailAuth)
 				<-done
 				return
 			}
 			require.NoError(t, err)
-			require.NoError(t, client.Close())
+			require.NoError(t, client.CloseWithSMTPClient(session))
 			<-done
 		})
 	}
@@ -372,6 +418,6 @@ func TestMailSenderCheck(t *testing.T) {
 
 func TestTemporaryAuthenticationError(t *testing.T) {
 	reply := &textproto.Error{Code: 454, Msg: "Temporary authentication failure"}
-	require.ErrorIs(t, mailConnectionError(fmt.Errorf("SMTP AUTH failed: %w", reply)), ErrMailAuthTemporary)
+	require.ErrorIs(t, mailAuthError(reply), ErrMailAuthTemporary)
 	require.ErrorIs(t, mailConnectionError(reply), ErrMailTLS)
 }

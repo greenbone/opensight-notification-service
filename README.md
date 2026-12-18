@@ -56,9 +56,9 @@ If the server does not advertise STARTTLS, messages can travel in plaintext.
 Enable enforcement on existing channels that require encrypted delivery.
 For servers using implicit TLS on a custom port, use port 465 instead.
 
-For Exchange connectors advertising both NTLM and LOGIN, enable TLS enforcement
-to prefer LOGIN over NTLM. The service does not retry rejected credentials
-with a different mechanism.
+After implicit TLS or a successful STARTTLS upgrade, the service prefers PLAIN
+and LOGIN over NTLM. It never uses PLAIN or LOGIN on an unencrypted connection
+or retries rejected credentials with another mechanism.
 
 ## Running
 
