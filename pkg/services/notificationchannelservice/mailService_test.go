@@ -202,6 +202,15 @@ func TestMailSizeLimits(t *testing.T) {
 	require.NoError(t, msg.AttachReader("c.txt", strings.NewReader("x")))
 	require.ErrorIs(t, checkMailSize(msg, channel), ErrAttachmentsTooLarge)
 	require.NoError(t, checkMailSize(msg, models.NotificationChannel{}))
+	for _, legacy := range []int{0, -1} {
+		limits := models.NotificationChannel{MaxEmailAttachmentSizeMb: &legacy, MaxEmailIncludeSizeMb: &legacy}
+		require.NoError(t, checkMailSize(msg, limits))
+		limits.MaxEmailIncludeSizeMb = new(1)
+		require.ErrorIs(t, checkMailSize(msg, limits), ErrMailTooLarge)
+		limits.MaxEmailIncludeSizeMb = &legacy
+		limits.MaxEmailAttachmentSizeMb = new(1)
+		require.ErrorIs(t, checkMailSize(msg, limits), ErrAttachmentsTooLarge)
+	}
 	channel.Domain = new("localhost")
 	channel.Port = new(1025)
 	channel.SenderEmailAddress = new("sender@example.com")

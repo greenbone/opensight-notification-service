@@ -95,10 +95,11 @@ func (m *mailService) SendMail(
 }
 
 // The form uses decimal units (1 GB = 1000 MB). Count attachments before
-// encoding and the entire MIME message after encoding.
+// encoding and the entire MIME message after encoding. Legacy channels
+// may store a non-positive value for an unset limit.
 func checkMailSize(message *mail.Msg, channel models.NotificationChannel) error {
 	const megabyte = 1_000_000
-	if limit := channel.MaxEmailAttachmentSizeMb; limit != nil {
+	if limit := channel.MaxEmailAttachmentSizeMb; limit != nil && *limit > 0 {
 		var total int64
 		for _, file := range message.GetAttachments() {
 			n, err := file.Writer(io.Discard)
@@ -111,7 +112,7 @@ func checkMailSize(message *mail.Msg, channel models.NotificationChannel) error 
 			}
 		}
 	}
-	if limit := channel.MaxEmailIncludeSizeMb; limit != nil {
+	if limit := channel.MaxEmailIncludeSizeMb; limit != nil && *limit > 0 {
 		size, err := message.WriteTo(io.Discard)
 		if err != nil {
 			return errors.Join(ErrCreatingMailMessage, err)
