@@ -48,20 +48,32 @@ one directly passed by env var takes precedence.
 ### SMTP transport security
 
 Use the SMTP host and port provided by your administrator. The service uses
-the configured port for both connection checks and delivery. It starts with
-an SMTP greeting on every port. Servers that require implicit TLS from the
-first byte are unsupported.
+the configured port for both connection checks and delivery.
 
-- **SMTP enforced TLS on** requires STARTTLS and a valid server certificate
-  before authentication or delivery.
+- **SMTP enforced TLS on** requires a verified TLS connection before
+  authentication or delivery. If the server sends an SMTP greeting, the
+  service requires STARTTLS. If the server waits for the client to start
+  TLS, the service uses implicit TLS. Both modes work on any configured
+  port, including 465. The service waits up to one second for a greeting
+  before trying implicit TLS.
 - **SMTP enforced TLS off** uses plaintext SMTP even when the server offers
   STARTTLS. Only use this setting on trusted networks.
 
-Upgrades preserve the saved setting. Earlier versions required STARTTLS
-even when enforcement was off. Enable enforcement before upgrading if your
-organization requires encrypted delivery.
+Upgrades leave the saved TLS flag unchanged. Existing implicit TLS channels
+with enforcement enabled can keep their endpoint and setting. Earlier versions
+required STARTTLS with enforcement off. For those channels, pause forwarding
+during the rollout, enable enforcement on the upgraded service and verify
+the STARTTLS connection before resuming delivery.
 
-After a successful STARTTLS upgrade, the service prefers PLAIN
+Authenticated channels need a password on creation. Omit the password on
+edits to reuse it for the same host, port and username. Changing any of
+these or disabling TLS requires re-entering the password. Saved connection
+checks also accept an empty password for reuse. Disabling authentication
+clears both credentials. The upgrade also removes stored credentials from
+mail channels with authentication disabled. Check authenticated channels for missing
+credentials before resuming delivery.
+
+On encrypted connections, the service prefers PLAIN
 and LOGIN over NTLM. It never uses PLAIN or LOGIN on an unencrypted connection
 or retries rejected credentials with another mechanism.
 
