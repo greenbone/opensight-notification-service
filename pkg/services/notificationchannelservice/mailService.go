@@ -155,7 +155,7 @@ func (m *mailService) ConnectionCheck(ctx context.Context, mailServer models.Not
 		}
 		if err := smtpClient.Mail(address); err != nil {
 			if reply, ok := errors.AsType[*textproto.Error](err); ok {
-				if reply.Code == 530 && (mailServer.IsAuthenticationRequired == nil || !*mailServer.IsAuthenticationRequired) {
+				if reply.Code == 530 {
 					if strings.Contains(strings.ToUpper(reply.Msg), "STARTTLS") {
 						return errors.Join(err, ErrMailTLS)
 					}

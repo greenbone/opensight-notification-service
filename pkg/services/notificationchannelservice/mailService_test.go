@@ -130,6 +130,7 @@ func TestMailDelivery(t *testing.T) {
 		want                     error
 	}{
 		{"disconnect during AUTH", "disconnect", "pass", "", ErrMailDisconnected},
+		{"STARTTLS required after AUTH", "user", "pass", "", ErrMailTLS},
 		{"authenticated delivery", "user", "pass", "recipient@example.com", nil},
 		{"delivery rejected during authentication", "user", "wrong", "recipient@example.com", ErrMailAuth},
 		{"recipient rejected after authentication", "user", "pass", "unknown@example.com", ErrSendingEmail},
@@ -173,6 +174,8 @@ func TestMailDelivery(t *testing.T) {
 						} else {
 							_ = server.PrintfLine("235 authenticated")
 						}
+					case strings.HasPrefix(line, "MAIL FROM:") && tc.want == ErrMailTLS:
+						_ = server.PrintfLine("530 Must issue STARTTLS first")
 					case strings.HasPrefix(line, "MAIL FROM:<sender@example.com>"), line == "RCPT TO:<recipient@example.com>", line == "NOOP", line == "RSET":
 						_ = server.PrintfLine("250 OK")
 					case line == "RCPT TO:<unknown@example.com>":
