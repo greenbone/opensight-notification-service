@@ -176,7 +176,7 @@ const docTemplatenotificationservice = `{
                         "KeycloakAuth": []
                     }
                 ],
-                "description": "Update an existing mail notification channel",
+                "description": "Update an existing mail notification channel. Older clients may resubmit an unchanged non-positive size limit. Omit unset limits and use positive values for new limits.",
                 "consumes": [
                     "application/json"
                 ],

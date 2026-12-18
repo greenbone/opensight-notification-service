@@ -34,3 +34,16 @@ func TestJobReportsMailFailures(t *testing.T) {
 	list.EXPECT().ListNotificationChannelsByType(mock.Anything, models.ChannelTypeMail).Return(saved, nil).Once()
 	require.NoError(t, NewJob(notify, list, check)())
 }
+
+func TestJobReportsIncompleteMailChannel(t *testing.T) {
+	list := channels.NewNotificationChannelService(t)
+	notify := notifications.NewNotificationService(t)
+	check := notificationchannelservice.NewMailChannelService(list, notificationchannelservice.NewMailService(), 1)
+	list.EXPECT().ListNotificationChannelsByType(mock.Anything, models.ChannelTypeMail).
+		Return([]models.NotificationChannel{{ChannelType: models.ChannelTypeMail}}, nil).Once()
+	notify.EXPECT().CreateNotification(mock.Anything, mock.MatchedBy(func(n models.Notification) bool {
+		return n.CustomFields["Domain"] == "" && n.CustomFields["Port"] == 0 &&
+			strings.Contains(n.Detail, notificationchannelservice.ErrCreateMailClient.Error())
+	})).Return(models.Notification{}, nil).Once()
+	require.NoError(t, NewJob(notify, list, check)())
+}

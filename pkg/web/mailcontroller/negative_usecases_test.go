@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/greenbone/opensight-golang-libraries/pkg/httpassert"
+	"github.com/greenbone/opensight-notification-service/pkg/translation"
 	"github.com/greenbone/opensight-notification-service/pkg/web/iam"
 	"github.com/greenbone/opensight-notification-service/pkg/web/integrationTests"
 	"github.com/greenbone/opensight-notification-service/pkg/web/mailcontroller/maildto"
@@ -176,13 +177,53 @@ func TestLegacyMailLimitsRoundTrip(t *testing.T) {
 	client.Post(path).AuthJwt(jwt).JsonContentObject(testhelper.GetValidMailNotificationChannel()).Expect().StatusCode(http.StatusCreated).JsonPath("$.id", httpassert.ExtractTo(&id))
 	_, err := db.Exec("UPDATE notification_service.notification_channel SET max_email_attachment_size_mb=-1,max_email_include_size_mb=0 WHERE id=$1", id)
 	require.NoError(t, err)
+
+	// A form loaded from main sends the original limits back when editing another field.
+	legacy := testhelper.GetValidMailNotificationChannel()
+	legacy.Id, legacy.Password, legacy.ChannelName = id, nil, "old form"
+	legacy.MaxEmailAttachmentSizeMb, legacy.MaxEmailIncludeSizeMb = new(-1), new(0)
+	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(legacy).Expect().StatusCode(http.StatusOK)
+	legacy.MaxEmailAttachmentSizeMb, legacy.MaxEmailIncludeSizeMb = new(0), new(-1)
+	client.Put(path+"/"+id).AuthJwt(jwt).JsonContentObject(legacy).Expect().StatusCode(http.StatusBadRequest).
+		JsonPath("$.errors.maxEmailAttachmentSizeMb", translation.InvalidMailSize).
+		JsonPath("$.errors.maxEmailIncludeSizeMb", translation.InvalidMailSize)
+
+	// A form loaded from this version omits unset limits.
 	body := client.Get(path).AuthJwt(jwt).Expect().StatusCode(http.StatusOK).GetBody()
 	var channels []maildto.MailNotificationChannelRequest
 	require.NoError(t, json.Unmarshal([]byte(body), &channels))
 	require.Len(t, channels, 1)
 	edit := channels[0]
+	require.Equal(t, "old form", edit.ChannelName)
 	require.Nil(t, edit.MaxEmailAttachmentSizeMb)
 	require.Nil(t, edit.MaxEmailIncludeSizeMb)
 	edit.ChannelName = "renamed"
+	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusOK)
+	// Even when providing a fresh password, an edit can't restore stale invalid limits.
+	legacy.Password = new("replacement")
+	legacy.MaxEmailAttachmentSizeMb, legacy.MaxEmailIncludeSizeMb = new(-1), new(0)
+	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(legacy).Expect().StatusCode(http.StatusBadRequest)
+}
+
+func TestMissingSavedMailPasswordCanBeReplaced(t *testing.T) {
+	router, db := setupTestRouter(t)
+	defer func() { _ = db.Close() }()
+	jwt := integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin)
+	client := httpassert.New(t, router)
+	const path = "/notification-channel/mail"
+	var id string
+	edit := testhelper.GetValidMailNotificationChannel()
+	client.Post(path).AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusCreated).
+		JsonPath("$.id", httpassert.ExtractTo(&id))
+
+	// Main allowed authentication to be enabled without a stored password.
+	_, err := db.Exec("UPDATE notification_service.notification_channel SET password=NULL WHERE id=$1", id)
+	require.NoError(t, err)
+	edit.Password = nil
+	client.Post(path + "/" + id + "/check").AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusUnprocessableEntity)
+	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusUnprocessableEntity)
+	edit.Password = new("replacement")
+	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusOK)
+	edit.Password = nil
 	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusOK)
 }

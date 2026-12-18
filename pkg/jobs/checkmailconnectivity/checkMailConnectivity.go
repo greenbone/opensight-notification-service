@@ -36,7 +36,7 @@ func NewJob(
 					Origin:    "Communication service",
 					Timestamp: time.Now().UTC().Format(time.RFC3339),
 					Title:     "Mailserver not reachable",
-					Detail:    fmt.Sprintf("Mailserver:%s not reachable: %s", *channel.Domain, err),
+					Detail:    fmt.Sprintf("Mailserver:%s not reachable: %s", helper.SafeDereference(channel.Domain), err),
 					Level:     "info",
 					CustomFields: map[string]any{
 						"Domain":   helper.SafeDereference(channel.Domain),

@@ -113,7 +113,7 @@ func TestMailDelivery(t *testing.T) {
 					}
 					switch {
 					case strings.HasPrefix(line, "EHLO "):
-						_ = server.PrintfLine("250-localhost\r\n250 AUTH CRAM-MD5")
+						_ = server.PrintfLine("250-localhost\r\n250-STARTTLS\r\n250 AUTH CRAM-MD5")
 					case line == "AUTH CRAM-MD5":
 						if tc.username == "disconnect" {
 							return
@@ -147,7 +147,7 @@ func TestMailDelivery(t *testing.T) {
 			}()
 			channel := models.NotificationChannel{
 				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port),
-				SenderEmailAddress: new("sender@example.com"), IsAuthenticationRequired: new(true),
+				SenderEmailAddress: new("sender@example.com"), IsAuthenticationRequired: new(true), IsTlsEnforced: new(false),
 				Username: &tc.username, Password: &tc.password, MaxEmailIncludeSizeMb: new(1),
 			}
 			if tc.recipient == "" {

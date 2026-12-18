@@ -1,6 +1,10 @@
 package models
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/greenbone/opensight-notification-service/pkg/translation"
+)
 
 type NotificationChannel struct {
 	Id                       string      `json:"id" readonly:"true"`
@@ -24,6 +28,29 @@ type NotificationChannel struct {
 func (channel NotificationChannel) NeedsMailPassword() bool {
 	return channel.IsAuthenticationRequired != nil && *channel.IsAuthenticationRequired &&
 		channel.Password == nil
+}
+
+func (channel NotificationChannel) HasLegacyMailLimits() bool {
+	return isLegacyLimit(channel.MaxEmailAttachmentSizeMb) || isLegacyLimit(channel.MaxEmailIncludeSizeMb)
+}
+
+func isLegacyLimit(limit *int) bool {
+	return limit != nil && *limit <= 0
+}
+
+// Older clients can echo a stored non-positive limit, but cannot introduce one.
+func (saved NotificationChannel) ValidateLegacyMailLimits(edit NotificationChannel) ValidationErrors {
+	errs := make(ValidationErrors)
+	changed := func(old, next *int) bool {
+		return isLegacyLimit(next) && (old == nil || *old != *next)
+	}
+	if changed(saved.MaxEmailAttachmentSizeMb, edit.MaxEmailAttachmentSizeMb) {
+		errs["maxEmailAttachmentSizeMb"] = translation.InvalidMailSize
+	}
+	if changed(saved.MaxEmailIncludeSizeMb, edit.MaxEmailIncludeSizeMb) {
+		errs["maxEmailIncludeSizeMb"] = translation.InvalidMailSize
+	}
+	return errs
 }
 
 // CanReuseMailPassword prevents credential reuse across endpoints, accounts or TLS downgrades.

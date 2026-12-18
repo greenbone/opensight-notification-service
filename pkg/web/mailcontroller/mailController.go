@@ -112,7 +112,7 @@ func (mc *MailController) ListMailChannelsByType(c *gin.Context) {
 // UpdateMailChannel
 //
 //	@Summary		Update Mail Channel
-//	@Description	Update an existing mail notification channel
+//	@Description	Update an existing mail notification channel. Older clients may resubmit an unchanged non-positive size limit. Omit unset limits and use positive values for new limits.
 //	@Tags			mail-channel
 //	@Accept			json
 //	@Produce		json
@@ -126,12 +126,12 @@ func (mc *MailController) ListMailChannelsByType(c *gin.Context) {
 //	@Router			/notification-channel/mail/{id} [put]
 func (mc *MailController) UpdateMailChannel(c *gin.Context) {
 	id := c.Param("id")
-	var channel maildto.MailNotificationChannelRequest
+	var channel maildto.UpdateMailChannelRequest
 	if !ginEx.BindAndValidateBody(c, &channel) {
 		return
 	}
 
-	notificationChannel := maildto.MapMailToNotificationChannel(channel)
+	notificationChannel := maildto.MapMailToNotificationChannel(channel.MailNotificationChannelRequest)
 	updated, err := mc.Service.UpdateNotificationChannel(c.Request.Context(), id, notificationChannel)
 	if err != nil {
 		ginEx.AddError(c, err)

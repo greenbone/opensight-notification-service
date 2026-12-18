@@ -177,6 +177,18 @@ func (r MailNotificationChannelRequest) Validate() models.ValidationErrors {
 	return errMap
 }
 
+type UpdateMailChannelRequest struct {
+	MailNotificationChannelRequest
+}
+
+func (r UpdateMailChannelRequest) Validate() models.ValidationErrors {
+	// Validate a copy. The repository checks non-positive limits against the
+	// locked row, since an older list response may still contain those values.
+	r.MaxEmailAttachmentSizeMb = positiveLimit(r.MaxEmailAttachmentSizeMb)
+	r.MaxEmailIncludeSizeMb = positiveLimit(r.MaxEmailIncludeSizeMb)
+	return r.MailNotificationChannelRequest.Validate()
+}
+
 func validateMailPort(port int, errs models.ValidationErrors) {
 	if port == 0 {
 		errs["port"] = translation.PortIsRequired

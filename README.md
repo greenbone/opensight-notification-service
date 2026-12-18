@@ -59,19 +59,27 @@ the configured port for both connection checks and delivery.
 - **SMTP enforced TLS off** uses plaintext SMTP even when the server offers
   STARTTLS. Only use this setting on trusted networks.
 
-Upgrades leave the saved TLS flag unchanged. Existing implicit TLS channels
-with enforcement enabled can keep their endpoint and setting. Earlier versions
-required STARTTLS with enforcement off. For those channels, pause forwarding
-during the rollout, enable enforcement on the upgraded service and verify
-the STARTTLS connection before resuming delivery.
+Upgrades leave the saved TLS flag unchanged. This version uses plaintext
+immediately for existing channels with enforcement off. The previous version
+required STARTTLS with the switch off and implicit TLS with it on. During
+a rolling upgrade, each instance uses its own transport behavior. For a relay
+that requires STARTTLS, enable enforcement and test the connection on the
+upgraded service. Older instances cannot use that setting for STARTTLS.
 
 Authenticated channels need a password on creation. Omit the password on
 edits to reuse it for the same host, port and username. Changing any of
 these or disabling TLS requires re-entering the password. Saved connection
 checks also accept an empty password for reuse. Upgrading preserves stored
 credentials, including those on channels with authentication disabled.
-Saving a channel with authentication disabled clears both credentials.
-Check authenticated channels for missing credentials before resuming delivery.
+This version ignores those inactive credentials and clears them when you
+save with authentication disabled. The previous version stored credentials
+without performing SMTP AUTH. Use **Test connection** to verify saved
+credentials and **Edit Password** to replace missing or invalid ones.
+
+Both versions use database schema version 7 and the same credential format.
+Keep the database encryption key and salt the same across instances. Older
+non-positive size limits count as unset. A form opened on the previous
+version can save those values unchanged. New limits must be positive.
 
 On encrypted connections, the service prefers PLAIN
 and LOGIN over NTLM. It never uses PLAIN or LOGIN on an unencrypted connection

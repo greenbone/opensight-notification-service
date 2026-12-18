@@ -1,6 +1,7 @@
 package mailcontroller
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/greenbone/opensight-notification-service/pkg/web/errmap"
 	"github.com/greenbone/opensight-notification-service/pkg/web/iam"
 	"github.com/greenbone/opensight-notification-service/pkg/web/integrationTests"
+	"github.com/greenbone/opensight-notification-service/pkg/web/mailcontroller/maildto"
 	"github.com/greenbone/opensight-notification-service/pkg/web/testhelper"
 	"github.com/jmoiron/sqlx"
 	_ "github.com/lib/pq"
@@ -19,6 +21,40 @@ import (
 )
 
 const encryptionPrefix = "ENCV"
+
+func TestIncompleteMailChannelCanBeRepaired(t *testing.T) {
+	router, db := setupTestRouter(t)
+	defer func() { _ = db.Close() }()
+	jwt := integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin)
+	client := httpassert.New(t, router)
+	const path = "/notification-channel/mail"
+	var id string
+	require.NoError(t, db.Get(&id, `INSERT INTO notification_service.notification_channel
+		(channel_type, channel_name, username, password)
+		VALUES ('mail', 'incomplete', 'unused', 'unused') RETURNING id`))
+
+	body := client.Get(path).AuthJwt(jwt).Expect().StatusCode(http.StatusOK).GetBody()
+	var channels []maildto.MailNotificationChannelRequest
+	require.NoError(t, json.Unmarshal([]byte(body), &channels))
+	require.Len(t, channels, 1)
+	edit := channels[0]
+	require.Equal(t, id, edit.Id)
+	require.Nil(t, edit.Username)
+	require.Nil(t, edit.Password)
+	require.False(t, edit.IsAuthenticationRequired)
+	var untouched bool
+	require.NoError(t, db.Get(&untouched, `SELECT username = 'unused' AND password = 'unused'
+		FROM notification_service.notification_channel WHERE id = $1`, id))
+	require.True(t, untouched)
+
+	edit.Domain, edit.Port, edit.SenderEmailAddress = "smtp.example.com", 587, "sender@example.com"
+	client.Put(path + "/" + id).AuthJwt(jwt).JsonContentObject(edit).Expect().StatusCode(http.StatusOK)
+	var repaired bool
+	require.NoError(t, db.Get(&repaired, `SELECT username IS NULL AND password IS NULL
+		AND is_authentication_required = false AND is_tls_enforced IS NOT NULL
+		FROM notification_service.notification_channel WHERE id = $1`, id))
+	require.True(t, repaired)
+}
 
 func TestIntegration_MailController_CRUD(t *testing.T) {
 	valid := testhelper.GetValidMailNotificationChannel()

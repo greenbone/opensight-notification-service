@@ -17,14 +17,14 @@ func MapNotificationChannelToMail(channel models.NotificationChannel) MailNotifi
 	return MailNotificationChannelResponse{
 		Id:                       channel.Id,
 		ChannelName:              channel.ChannelName,
-		Domain:                   *channel.Domain,
-		Port:                     *channel.Port,
+		Domain:                   helper.SafeDereference(channel.Domain),
+		Port:                     helper.SafeDereference(channel.Port),
 		IsAuthenticationRequired: helper.SafeDereference(channel.IsAuthenticationRequired),
 		IsTlsEnforced:            helper.SafeDereference(channel.IsTlsEnforced),
 		Username:                 channel.Username,
 		MaxEmailAttachmentSizeMb: positiveLimit(channel.MaxEmailAttachmentSizeMb),
 		MaxEmailIncludeSizeMb:    positiveLimit(channel.MaxEmailIncludeSizeMb),
-		SenderEmailAddress:       *channel.SenderEmailAddress,
+		SenderEmailAddress:       helper.SafeDereference(channel.SenderEmailAddress),
 	}
 }
 

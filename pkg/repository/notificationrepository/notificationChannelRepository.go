@@ -214,8 +214,8 @@ func (r *notificationChannelRepository) UpdateNotificationChannel(
 
 	defer func() { _ = tx.Rollback() }()
 
-	// Keep the credential check and the write under the same row lock.
-	if in.ChannelType == models.ChannelTypeMail && in.NeedsMailPassword() {
+	// Check values carried over from a saved channel under the same lock as the write.
+	if in.ChannelType == models.ChannelTypeMail && (in.NeedsMailPassword() || in.HasLegacyMailLimits()) {
 		var saved notificationChannelRow
 		err := tx.GetContext(ctx, &saved, `SELECT * FROM notification_service.notification_channel
             WHERE id = $1 AND channel_type = $2 FOR UPDATE`, id, models.ChannelTypeMail)
@@ -225,7 +225,10 @@ func (r *notificationChannelRepository) UpdateNotificationChannel(
 		if err != nil {
 			return in, fmt.Errorf("lock mail channel: %w", err)
 		}
-		if !r.decrypt(saved).ToModel().CanReuseMailPassword(in) {
+		if invalid := saved.ToModel().ValidateLegacyMailLimits(in); len(invalid) != 0 {
+			return in, invalid
+		}
+		if in.NeedsMailPassword() && !r.decrypt(saved).ToModel().CanReuseMailPassword(in) {
 			return in, errs.ErrMailPasswordRequired
 		}
 	}
@@ -277,6 +280,13 @@ func (r *notificationChannelRepository) encrypt(row notificationChannelRow) (not
 }
 
 func (r *notificationChannelRepository) decrypt(row notificationChannelRow) notificationChannelRow {
+	// Older mail edits could leave credentials behind when disabling AUTH.
+	// Keep them out of the form and scheduled checks without rewriting the row.
+	if row.ChannelType == string(models.ChannelTypeMail) && (row.IsAuthenticationRequired == nil || !*row.IsAuthenticationRequired) {
+		row.Username, row.Password = nil, nil
+		return row
+	}
+
 	if row.Password != nil && strings.TrimSpace(*row.Password) != "" {
 		dPasswd := *row.Password
 		dcPassword, err := r.encryptManager.Decrypt([]byte(dPasswd))
