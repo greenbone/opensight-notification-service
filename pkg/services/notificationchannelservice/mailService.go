@@ -188,7 +188,8 @@ func mailConnectionError(err error) error {
 	if e, ok := errors.AsType[*textproto.Error](err); ok && e.Code == 454 {
 		return ErrMailTLS
 	}
-	if strings.HasPrefix(err.Error(), "tls:") || strings.HasPrefix(err.Error(), "remote error: tls:") {
+	if strings.HasPrefix(err.Error(), "STARTTLS mode set to:") ||
+		strings.HasPrefix(err.Error(), "tls:") || strings.HasPrefix(err.Error(), "remote error: tls:") {
 		return ErrMailTLS
 	}
 	return ErrMailSMTP
@@ -200,10 +201,14 @@ func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail
 		mail.WithTimeout(5 * time.Second),
 	}
 
-	if mailServer.IsTlsEnforced != nil && *mailServer.IsTlsEnforced {
-		options = append(options, mail.WithSSL())
-	} else {
+	enforceTLS := mailServer.IsTlsEnforced != nil && *mailServer.IsTlsEnforced
+	switch {
+	case !enforceTLS:
 		options = append(options, mail.WithTLSPolicy(mail.TLSOpportunistic))
+	case *mailServer.Port == mail.DefaultPortSSL:
+		options = append(options, mail.WithSSL())
+	default:
+		options = append(options, mail.WithTLSPolicy(mail.TLSMandatory))
 	}
 
 	if mailServer.IsAuthenticationRequired != nil && *mailServer.IsAuthenticationRequired {

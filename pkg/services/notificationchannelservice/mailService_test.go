@@ -35,7 +35,7 @@ func TestMailConnectionCheck(t *testing.T) {
 	}{
 		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", "", nil},
 		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", ErrMailTLS},
-		{"implicit TLS against plaintext", true, "220 localhost", "", "", ErrMailTLS},
+		{"mandatory STARTTLS missing", true, "220 localhost", "250 localhost", "", ErrMailTLS},
 		{"SMTP greeting rejected", false, "421 unavailable", "", "", ErrMailSMTP},
 		{"malformed sender", false, "220 localhost", "250 localhost", "invalid", ErrMailSenderRejected},
 	} {
@@ -215,8 +215,18 @@ func TestMailTLS(t *testing.T) {
 	defer fixture.Close()
 	roots := x509.NewCertPool()
 	roots.AddCert(fixture.Certificate())
-	for name, implicit := range map[string]bool{"implicit TLS": true, "opportunistic STARTTLS": false} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		port     int
+		enforce  bool
+		implicit bool
+	}{
+		{"implicit TLS", 465, true, true},
+		{"mandatory STARTTLS", 587, true, false},
+		{"mandatory STARTTLS on custom port", 1025, true, false},
+		{"opportunistic STARTTLS", 25, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			defer func() { require.NoError(t, listener.Close()) }()
@@ -227,7 +237,7 @@ func TestMailTLS(t *testing.T) {
 				}
 				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-				if !implicit {
+				if !tc.implicit {
 					plain := textproto.NewConn(conn)
 					_ = plain.PrintfLine("220 localhost")
 					if line, _ := plain.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
@@ -240,7 +250,7 @@ func TestMailTLS(t *testing.T) {
 					_ = plain.PrintfLine("220 ready")
 				}
 				secure := textproto.NewConn(tls.Server(conn, fixture.TLS))
-				if implicit {
+				if tc.implicit {
 					_ = secure.PrintfLine("220 localhost")
 				}
 				if line, _ := secure.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
@@ -252,9 +262,11 @@ func TestMailTLS(t *testing.T) {
 				}
 			}()
 			client, err := (&mailService{}).createClient(models.NotificationChannel{
-				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port), IsTlsEnforced: &implicit,
+				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: &tc.enforce,
 			})
 			require.NoError(t, err)
+			// Select the policy using the configured port, then dial the local test listener.
+			require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client))
 			require.NoError(t, client.SetTLSConfig(&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}))
 			require.NoError(t, client.DialWithContext(t.Context()))
 			require.NoError(t, client.Close())

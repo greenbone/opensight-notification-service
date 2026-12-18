@@ -45,6 +45,17 @@ The secret `DB_PASSWORD` can be also passed by file. Simply pass the path to the
 service by appending `_FILE` to the env var name, i.e. `DB_PASSWORD_FILE`. If the secret is supplied in both ways, the
 one directly passed by env var takes precedence.
 
+### SMTP transport security
+
+Enable **SMTP enforced TLS** to require encryption. Port 465 uses implicit TLS.
+All other ports, including 25 and 587, require STARTTLS. If the server does
+not offer STARTTLS, the connection fails before authentication or delivery.
+
+When upgrading, check channels with enforcement disabled. STARTTLS is now optional.
+If the server does not advertise STARTTLS, messages can travel in plaintext.
+Enable enforcement on existing channels that require encrypted delivery.
+For servers using implicit TLS on a custom port, use port 465 instead.
+
 ## Running
 
 > The following instructions are targeted at openSight developers. As end user the services should be run in
