@@ -466,12 +466,12 @@ func TestMailSenderCheck(t *testing.T) {
 			}()
 			err = NewMailService().ConnectionCheck(t.Context(), models.NotificationChannel{
 				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port),
-				SenderEmailAddress: new("sender@example.com"), IsAuthenticationRequired: new(false),
+				SenderEmailAddress: new("\"sender name\"@example.com"), IsAuthenticationRequired: new(false),
 				Username: new("stale"), Password: new("stale"),
 			})
 			require.ErrorIs(t, err, tc.want)
 			require.True(t, strings.HasPrefix(<-commands, "EHLO "))
-			require.Equal(t, "MAIL FROM:<sender@example.com>", <-commands)
+			require.Equal(t, "MAIL FROM:<\"sender name\"@example.com>", <-commands)
 			require.Equal(t, "QUIT", <-commands)
 		})
 	}

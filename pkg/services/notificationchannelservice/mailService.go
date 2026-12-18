@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	stdmail "net/mail"
 	"net/textproto"
 	"os"
 	"slices"
@@ -145,11 +144,15 @@ func (m *mailService) ConnectionCheck(ctx context.Context, mailServer models.Not
 	// Some servers require authentication only at MAIL FROM. End the
 	// transaction before any recipient or message data is submitted.
 	if sender := mailServer.SenderEmailAddress; sender != nil && *sender != "" {
-		address, err := stdmail.ParseAddress(*sender)
+		msg := mail.NewMsg()
+		if err := msg.From(*sender); err != nil {
+			return ErrMailSenderRejected
+		}
+		address, err := msg.GetSender(false)
 		if err != nil {
 			return ErrMailSenderRejected
 		}
-		if err := smtpClient.Mail("<" + address.Address + ">"); err != nil {
+		if err := smtpClient.Mail(address); err != nil {
 			if reply, ok := errors.AsType[*textproto.Error](err); ok {
 				if reply.Code == 530 && (mailServer.IsAuthenticationRequired == nil || !*mailServer.IsAuthenticationRequired) {
 					if strings.Contains(strings.ToUpper(reply.Msg), "STARTTLS") {
