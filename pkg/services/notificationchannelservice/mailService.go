@@ -216,8 +216,18 @@ func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail
 		if mailServer.Username == nil || strings.TrimSpace(*mailServer.Username) == "" || mailServer.Password == nil || strings.TrimSpace(*mailServer.Password) == "" {
 			return nil, ErrMailAuth
 		}
-		// Auto-discovery excludes PLAIN and LOGIN on unencrypted connections.
-		options = append(options, mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover),
+		// Auto-discovery excludes PLAIN and LOGIN if optional STARTTLS is unavailable.
+		auth := mail.WithSMTPAuth(mail.SMTPAuthAutoDiscover)
+		if enforceTLS {
+			// Exchange can advertise NTLM alongside LOGIN, but the channel has
+			// no NT domain. Prefer password authentication over NTLM after TLS.
+			auth = mail.WithOpportunisticSMTPAuth(
+				mail.SMTPAuthSCRAMSHA256PLUS, mail.SMTPAuthSCRAMSHA256,
+				mail.SMTPAuthSCRAMSHA1PLUS, mail.SMTPAuthSCRAMSHA1,
+				mail.SMTPAuthPlain, mail.SMTPAuthLogin,
+			)
+		}
+		options = append(options, auth,
 			mail.WithUsername(*mailServer.Username), mail.WithPassword(*mailServer.Password))
 	}
 

@@ -56,6 +56,10 @@ If the server does not advertise STARTTLS, messages can travel in plaintext.
 Enable enforcement on existing channels that require encrypted delivery.
 For servers using implicit TLS on a custom port, use port 465 instead.
 
+For Exchange connectors advertising both NTLM and LOGIN, enable TLS enforcement
+to prefer LOGIN over NTLM. The service does not retry rejected credentials
+with a different mechanism.
+
 ## Running
 
 > The following instructions are targeted at openSight developers. As end user the services should be run in

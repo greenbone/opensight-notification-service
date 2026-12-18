@@ -225,21 +225,25 @@ func TestMailTLS(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AddCert(fixture.Certificate())
 	for _, tc := range []struct {
-		name     string
-		port     int
-		enforce  bool
-		implicit bool
+		name      string
+		port      int
+		enforce   bool
+		implicit  bool
+		authReply string
 	}{
-		{"implicit TLS", 465, true, true},
-		{"mandatory STARTTLS", 587, true, false},
-		{"mandatory STARTTLS on custom port", 1025, true, false},
-		{"opportunistic STARTTLS", 25, false, false},
+		{"implicit TLS with Exchange LOGIN", 465, true, true, "235 authenticated"},
+		{"mandatory STARTTLS with Exchange LOGIN", 587, true, false, "235 authenticated"},
+		{"Exchange rejects LOGIN", 587, true, false, "535 authentication failed"},
+		{"mandatory STARTTLS on custom port", 1025, true, false, ""},
+		{"opportunistic STARTTLS", 25, false, false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			defer func() { require.NoError(t, listener.Close()) }()
+			done := make(chan struct{})
 			go func() {
+				defer close(done)
 				conn, err := listener.Accept()
 				if err != nil {
 					return
@@ -265,20 +269,55 @@ func TestMailTLS(t *testing.T) {
 				if line, _ := secure.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
 					return
 				}
-				_ = secure.PrintfLine("250 localhost")
-				if line, _ := secure.ReadLine(); line == "QUIT" {
-					_ = secure.PrintfLine("221 bye")
+				if tc.authReply == "" {
+					_ = secure.PrintfLine("250 localhost")
+				} else {
+					_ = secure.PrintfLine("250-localhost\r\n250 AUTH GSSAPI NTLM LOGIN")
+					for _, step := range []struct{ command, reply string }{
+						{"AUTH LOGIN", "334 VXNlcm5hbWU6"},
+						{"dXNlcg==", "334 UGFzc3dvcmQ6"},
+						{"cGFzcw==", tc.authReply},
+					} {
+						line, err := secure.ReadLine()
+						if err != nil || line != step.command {
+							t.Errorf("unexpected Exchange LOGIN sequence at %s", step.reply)
+							return
+						}
+						_ = secure.PrintfLine("%s", step.reply)
+					}
+					if strings.HasPrefix(tc.authReply, "535") {
+						// go-mail cancels the failed AUTH exchange before quitting.
+						if line, _ := secure.ReadLine(); line != "*" {
+							t.Error("expected authentication cancellation")
+							return
+						}
+						_ = secure.PrintfLine("501 canceled")
+					}
 				}
+				if line, _ := secure.ReadLine(); line != "QUIT" {
+					t.Error("expected QUIT without another authentication attempt")
+					return
+				}
+				_ = secure.PrintfLine("221 bye")
 			}()
 			client, err := (&mailService{}).createClient(models.NotificationChannel{
 				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: &tc.enforce,
+				IsAuthenticationRequired: new(tc.authReply != ""), Username: new("user"), Password: new("pass"),
 			})
 			require.NoError(t, err)
 			// Select the policy using the configured port, then dial the local test listener.
 			require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client))
 			require.NoError(t, client.SetTLSConfig(&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}))
-			require.NoError(t, client.DialWithContext(t.Context()))
+			err = client.DialWithContext(t.Context())
+			if strings.HasPrefix(tc.authReply, "535") {
+				require.Error(t, err)
+				require.ErrorIs(t, mailConnectionError(err), ErrMailAuth)
+				<-done
+				return
+			}
+			require.NoError(t, err)
 			require.NoError(t, client.Close())
+			<-done
 		})
 	}
 }
