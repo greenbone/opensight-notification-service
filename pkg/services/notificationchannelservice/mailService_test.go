@@ -122,7 +122,7 @@ func TestMailDelivery(t *testing.T) {
 						response, _ := server.ReadLine()
 						// CRAM-MD5 response for user/pass and the challenge "test".
 						if response != "dXNlciAxYjk5YjI1MjNkYTFjN2U4ZTI4YTI4MDIxZjk4MTA5ZQ==" {
-							_ = server.PrintfLine("535 authentication failed")
+							_ = server.PrintfLine("535 authentication failed for private-user")
 						} else {
 							_ = server.PrintfLine("235 authenticated")
 						}
@@ -156,6 +156,9 @@ func TestMailDelivery(t *testing.T) {
 				err = NewMailService().SendMail(t.Context(), channel, tc.recipient, "Test subject", "test body")
 			}
 			require.ErrorIs(t, err, tc.want)
+			if tc.want == ErrMailAuth {
+				require.NotContains(t, err.Error(), "private-user")
+			}
 			if tc.want != nil && tc.recipient != "" {
 				require.ErrorIs(t, err, ErrSendingEmail)
 				require.True(t, IsPermanentMailError(err))

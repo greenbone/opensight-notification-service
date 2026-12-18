@@ -82,22 +82,23 @@ func senderError(err error) error {
 	}
 }
 
+// AUTH replies can contain sensitive data. Only return the classified error.
 func mailAuthError(err error) error {
 	// A transport timeout is not evidence that the relay rejected credentials.
 	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
-		return errors.Join(err, ErrTimeout)
+		return ErrTimeout
 	}
 	reply, ok := errors.AsType[*textproto.Error](err)
 	if !ok {
-		return errors.Join(err, mailConnectionError(err))
+		return mailConnectionError(err)
 	}
 	if reply.Code >= 400 && reply.Code < 500 {
-		return errors.Join(err, ErrAuthTemporary)
+		return ErrAuthTemporary
 	}
 	if reply.Code == 538 || (reply.Code == 530 && strings.Contains(strings.ToUpper(reply.Msg), "STARTTLS")) {
-		return errors.Join(err, ErrTLS)
+		return ErrTLS
 	}
-	return errors.Join(err, ErrAuth)
+	return ErrAuth
 }
 
 // IsPermanentRejection reports whether the relay rejected delivery with a 5xx status.

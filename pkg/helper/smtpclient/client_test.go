@@ -234,13 +234,15 @@ func TestTemporaryAuthenticationError(t *testing.T) {
 	timeout := &net.OpError{Op: "read", Err: context.DeadlineExceeded}
 	for _, cause := range []error{timeout, errors.Join(timeout, &textproto.Error{Code: 535})} {
 		err := mailAuthError(cause)
-		require.ErrorIs(t, err, ErrTimeout)
+		require.Same(t, ErrTimeout, err)
 		require.NotErrorIs(t, err, ErrAuth)
 		require.False(t, IsPermanentRejection(err))
 	}
-	require.ErrorIs(t, mailAuthError(&textproto.Error{Code: 538}), ErrTLS)
+	require.Same(t, ErrTLS, mailAuthError(&textproto.Error{Code: 538}))
+	require.Same(t, ErrAuth, mailAuthError(&textproto.Error{Code: 535, Msg: "private details"}))
+	require.Same(t, ErrSMTP, mailAuthError(errors.New("malformed private reply")))
 	reply := &textproto.Error{Code: 454, Msg: "Temporary authentication failure"}
-	require.ErrorIs(t, mailAuthError(reply), ErrAuthTemporary)
+	require.Same(t, ErrAuthTemporary, mailAuthError(reply))
 	require.ErrorIs(t, mailConnectionError(reply), ErrTLS)
 }
 
