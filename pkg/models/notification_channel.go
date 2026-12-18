@@ -26,10 +26,11 @@ func (channel NotificationChannel) NeedsMailPassword() bool {
 		channel.Password == nil
 }
 
-// CanReuseMailPassword prevents credential reuse across endpoints or accounts.
+// CanReuseMailPassword prevents credential reuse across endpoints, accounts or TLS downgrades.
 func (saved NotificationChannel) CanReuseMailPassword(requested NotificationChannel) bool {
 	return saved.IsAuthenticationRequired != nil && *saved.IsAuthenticationRequired &&
 		saved.Password != nil && strings.TrimSpace(*saved.Password) != "" &&
+		(saved.IsTlsEnforced == nil || !*saved.IsTlsEnforced || (requested.IsTlsEnforced != nil && *requested.IsTlsEnforced)) &&
 		saved.Domain != nil && requested.Domain != nil && strings.EqualFold(*saved.Domain, *requested.Domain) &&
 		saved.Port != nil && requested.Port != nil && *saved.Port == *requested.Port &&
 		saved.Username != nil && requested.Username != nil && *saved.Username == *requested.Username

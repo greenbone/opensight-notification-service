@@ -145,6 +145,10 @@ func TestMailPasswordReuseWaitsForConcurrentUpdate(t *testing.T) {
 	require.NoError(t, err)
 	edit := original
 	edit.Password = nil
+	edit.IsTlsEnforced = new(false)
+	_, err = repo.UpdateNotificationChannel(ctx, original.Id, edit)
+	require.ErrorIs(t, err, errs.ErrMailPasswordRequired)
+	edit.IsTlsEnforced = new(true)
 	edit.Username = new("another")
 	_, err = repo.UpdateNotificationChannel(ctx, original.Id, edit)
 	require.ErrorIs(t, err, errs.ErrMailPasswordRequired)

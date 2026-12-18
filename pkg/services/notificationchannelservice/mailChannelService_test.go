@@ -18,7 +18,7 @@ import (
 func TestMailPasswordReuse(t *testing.T) {
 	saved := models.NotificationChannel{
 		ChannelType: models.ChannelTypeMail, Domain: new("smtp.example.com"), Port: new(587),
-		IsAuthenticationRequired: new(true), Username: new("user"), Password: new("secret"),
+		IsTlsEnforced: new(true), IsAuthenticationRequired: new(true), Username: new("user"), Password: new("secret"),
 	}
 	for _, tc := range []struct {
 		name   string
@@ -26,6 +26,7 @@ func TestMailPasswordReuse(t *testing.T) {
 		want   error
 	}{
 		{"unchanged", func(*models.NotificationChannel) {}, nil},
+		{"TLS downgrade", func(c *models.NotificationChannel) { c.IsTlsEnforced = new(false) }, ErrMailPasswordRequired},
 		{"different host", func(c *models.NotificationChannel) { c.Domain = new("other.example.com") }, ErrMailPasswordRequired},
 		{"different port", func(c *models.NotificationChannel) { c.Port = new(1025) }, ErrMailPasswordRequired},
 		{"different account", func(c *models.NotificationChannel) { c.Username = new("another") }, ErrMailPasswordRequired},
