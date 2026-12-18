@@ -14,7 +14,7 @@ import (
 type CheckMailServerRequest struct {
 	Domain                   string `json:"domain"`
 	SenderEmailAddress       string `json:"senderEmailAddress,omitempty"`
-	Port                     int    `json:"port"`
+	Port                     int    `json:"port" minimum:"1" maximum:"65535"`
 	IsAuthenticationRequired bool   `json:"isAuthenticationRequired" default:"false"`
 	IsTlsEnforced            bool   `json:"isTlsEnforced" default:"false"`
 	Username                 string `json:"username"`
@@ -59,13 +59,14 @@ func (v CheckMailServerRequest) Validate() models.ValidationErrors {
 
 // CheckMailServerEntityRequest check mail server entity request
 type CheckMailServerEntityRequest struct {
-	Domain                   string  `json:"domain"`
-	SenderEmailAddress       string  `json:"senderEmailAddress,omitempty"`
-	Port                     int     `json:"port"`
-	IsAuthenticationRequired bool    `json:"isAuthenticationRequired" default:"false"`
-	IsTlsEnforced            bool    `json:"isTlsEnforced" default:"false"`
-	Username                 string  `json:"username"`
-	Password                 *string `json:"password"`
+	Domain                   string `json:"domain"`
+	SenderEmailAddress       string `json:"senderEmailAddress,omitempty"`
+	Port                     int    `json:"port" minimum:"1" maximum:"65535"`
+	IsAuthenticationRequired bool   `json:"isAuthenticationRequired" default:"false"`
+	IsTlsEnforced            bool   `json:"isTlsEnforced" default:"false"`
+	Username                 string `json:"username"`
+	// Omit or send an empty string to reuse a saved password for the same endpoint and account without disabling TLS.
+	Password *string `json:"password"`
 }
 
 func (v CheckMailServerEntityRequest) ToModel() models.NotificationChannel {
@@ -113,13 +114,14 @@ type MailNotificationChannelRequest struct {
 	Id                       string  `json:"id" readonly:"true"`
 	ChannelName              string  `json:"channelName"`
 	Domain                   string  `json:"domain"`
-	Port                     int     `json:"port"`
+	Port                     int     `json:"port" minimum:"1" maximum:"65535"`
 	IsAuthenticationRequired bool    `json:"isAuthenticationRequired" default:"false"`
 	IsTlsEnforced            bool    `json:"isTlsEnforced" default:"false"`
 	Username                 *string `json:"username,omitempty"`
+	// Required for authenticated creation, endpoint or account changes and TLS downgrades. Omit to keep the saved password on other edits.
 	Password                 *string `json:"password,omitempty"`
-	MaxEmailAttachmentSizeMb *int    `json:"maxEmailAttachmentSizeMb,omitempty"`
-	MaxEmailIncludeSizeMb    *int    `json:"maxEmailIncludeSizeMb,omitempty"`
+	MaxEmailAttachmentSizeMb *int    `json:"maxEmailAttachmentSizeMb,omitempty" minimum:"1" maximum:"2147483647"`
+	MaxEmailIncludeSizeMb    *int    `json:"maxEmailIncludeSizeMb,omitempty" minimum:"1" maximum:"2147483647"`
 	SenderEmailAddress       string  `json:"senderEmailAddress"`
 }
 

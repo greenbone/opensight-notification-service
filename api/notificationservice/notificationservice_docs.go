@@ -47,7 +47,7 @@ const docTemplatenotificationservice = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/maildto.MailNotificationChannelRequest"
+                                "$ref": "#/definitions/maildto.MailNotificationChannelResponse"
                             }
                         }
                     },
@@ -94,7 +94,7 @@ const docTemplatenotificationservice = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/maildto.MailNotificationChannelRequest"
+                            "$ref": "#/definitions/maildto.MailNotificationChannelResponse"
                         }
                     },
                     "400": {
@@ -105,6 +105,9 @@ const docTemplatenotificationservice = `{
                                 "type": "string"
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Mail channel configuration error"
                     },
                     "500": {
                         "description": "Internal Server Error",
@@ -206,7 +209,7 @@ const docTemplatenotificationservice = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/maildto.MailNotificationChannelRequest"
+                            "$ref": "#/definitions/maildto.MailNotificationChannelResponse"
                         }
                     },
                     "400": {
@@ -217,6 +220,9 @@ const docTemplatenotificationservice = `{
                                 "type": "string"
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Mail channel configuration error"
                     },
                     "500": {
                         "description": "Internal Server Error",
@@ -284,6 +290,13 @@ const docTemplatenotificationservice = `{
                 ],
                 "summary": "Check mail server",
                 "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Mail channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
                     {
                         "description": "Mail server to check",
                         "name": "MailServerConfig",
@@ -1543,10 +1556,13 @@ const docTemplatenotificationservice = `{
                     "default": false
                 },
                 "password": {
+                    "description": "Omit or send an empty string to reuse a saved password for the same endpoint and account without disabling TLS.",
                     "type": "string"
                 },
                 "port": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 65535,
+                    "minimum": 1
                 },
                 "senderEmailAddress": {
                     "type": "string"
@@ -1574,7 +1590,9 @@ const docTemplatenotificationservice = `{
                     "type": "string"
                 },
                 "port": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 65535,
+                    "minimum": 1
                 },
                 "senderEmailAddress": {
                     "type": "string"
@@ -1606,13 +1624,57 @@ const docTemplatenotificationservice = `{
                     "default": false
                 },
                 "maxEmailAttachmentSizeMb": {
+                    "type": "integer",
+                    "maximum": 2147483647,
+                    "minimum": 1
+                },
+                "maxEmailIncludeSizeMb": {
+                    "type": "integer",
+                    "maximum": 2147483647,
+                    "minimum": 1
+                },
+                "password": {
+                    "description": "Required for authenticated creation, endpoint or account changes and TLS downgrades. Omit to keep the saved password on other edits.",
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer",
+                    "maximum": 65535,
+                    "minimum": 1
+                },
+                "senderEmailAddress": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "maildto.MailNotificationChannelResponse": {
+            "type": "object",
+            "properties": {
+                "channelName": {
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isAuthenticationRequired": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "isTlsEnforced": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "maxEmailAttachmentSizeMb": {
                     "type": "integer"
                 },
                 "maxEmailIncludeSizeMb": {
                     "type": "integer"
-                },
-                "password": {
-                    "type": "string"
                 },
                 "port": {
                     "type": "integer"

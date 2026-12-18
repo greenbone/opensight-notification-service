@@ -163,8 +163,12 @@ definitions:
         default: false
         type: boolean
       password:
+        description: Omit or send an empty string to reuse a saved password for the
+          same endpoint and account without disabling TLS.
         type: string
       port:
+        maximum: 65535
+        minimum: 1
         type: integer
       senderEmailAddress:
         type: string
@@ -184,6 +188,8 @@ definitions:
       password:
         type: string
       port:
+        maximum: 65535
+        minimum: 1
         type: integer
       senderEmailAddress:
         type: string
@@ -206,11 +212,44 @@ definitions:
         default: false
         type: boolean
       maxEmailAttachmentSizeMb:
+        maximum: 2147483647
+        minimum: 1
+        type: integer
+      maxEmailIncludeSizeMb:
+        maximum: 2147483647
+        minimum: 1
+        type: integer
+      password:
+        description: Required for authenticated creation, endpoint or account changes
+          and TLS downgrades. Omit to keep the saved password on other edits.
+        type: string
+      port:
+        maximum: 65535
+        minimum: 1
+        type: integer
+      senderEmailAddress:
+        type: string
+      username:
+        type: string
+    type: object
+  maildto.MailNotificationChannelResponse:
+    properties:
+      channelName:
+        type: string
+      domain:
+        type: string
+      id:
+        type: string
+      isAuthenticationRequired:
+        default: false
+        type: boolean
+      isTlsEnforced:
+        default: false
+        type: boolean
+      maxEmailAttachmentSizeMb:
         type: integer
       maxEmailIncludeSizeMb:
         type: integer
-      password:
-        type: string
       port:
         type: integer
       senderEmailAddress:
@@ -573,7 +612,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/maildto.MailNotificationChannelRequest'
+              $ref: '#/definitions/maildto.MailNotificationChannelResponse'
             type: array
         "500":
           description: Internal Server Error
@@ -603,13 +642,15 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/maildto.MailNotificationChannelRequest'
+            $ref: '#/definitions/maildto.MailNotificationChannelResponse'
         "400":
           description: Bad Request
           schema:
             additionalProperties:
               type: string
             type: object
+        "422":
+          description: Mail channel configuration error
         "500":
           description: Internal Server Error
           schema:
@@ -666,13 +707,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/maildto.MailNotificationChannelRequest'
+            $ref: '#/definitions/maildto.MailNotificationChannelResponse'
         "400":
           description: Bad Request
           schema:
             additionalProperties:
               type: string
             type: object
+        "422":
+          description: Mail channel configuration error
         "500":
           description: Internal Server Error
           schema:
@@ -690,6 +733,11 @@ paths:
       - application/json
       description: Check if a mail server is reachable
       parameters:
+      - description: Mail channel ID
+        in: path
+        name: id
+        required: true
+        type: string
       - description: Mail server to check
         in: body
         name: MailServerConfig

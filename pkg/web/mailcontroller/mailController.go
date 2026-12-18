@@ -68,8 +68,9 @@ func (mc *MailController) registerRoutes(router gin.IRouter, auth gin.HandlerFun
 //	@Produce		json
 //	@Security		KeycloakAuth
 //	@Param			MailChannel	body		maildto.MailNotificationChannelRequest	true	"Mail channel to add"
-//	@Success		201			{object}	maildto.MailNotificationChannelRequest
+//	@Success		201			{object}	maildto.MailNotificationChannelResponse
 //	@Failure		400			{object}	map[string]string
+//	@Failure		422 "Mail channel configuration error"
 //	@Failure		500			{object}	map[string]string
 //	@Router			/notification-channel/mail [post]
 func (mc *MailController) CreateMailChannel(c *gin.Context) {
@@ -95,7 +96,7 @@ func (mc *MailController) CreateMailChannel(c *gin.Context) {
 //	@Produce		json
 //	@Security		KeycloakAuth
 //	@Param			type	query		string	false	"Channel type"
-//	@Success		200		{array}		maildto.MailNotificationChannelRequest
+//	@Success		200		{array}		maildto.MailNotificationChannelResponse
 //	@Failure		500		{object}	map[string]string
 //	@Router			/notification-channel/mail [get]
 func (mc *MailController) ListMailChannelsByType(c *gin.Context) {
@@ -118,8 +119,9 @@ func (mc *MailController) ListMailChannelsByType(c *gin.Context) {
 //	@Security		KeycloakAuth
 //	@Param			id			path		string						true	"Mail channel ID"
 //	@Param			MailChannel	body		maildto.MailNotificationChannelRequest	true	"Mail channel to update"
-//	@Success		200			{object}	maildto.MailNotificationChannelRequest
+//	@Success		200			{object}	maildto.MailNotificationChannelResponse
 //	@Failure		400			{object}	map[string]string
+//	@Failure		422 "Mail channel configuration error"
 //	@Failure		500			{object}	map[string]string
 //	@Router			/notification-channel/mail/{id} [put]
 func (mc *MailController) UpdateMailChannel(c *gin.Context) {
@@ -169,6 +171,7 @@ func (mc *MailController) DeleteMailChannel(c *gin.Context) {
 //	@Accept			json
 //	@Produce		json
 //	@Security		KeycloakAuth
+//	@Param			id path string true "Mail channel ID"
 //	@Param			MailServerConfig	body		maildto.CheckMailServerEntityRequest	true	"Mail server to check"
 //	@Success		204 "Mail server reachable"
 //	@Failure		400			{object}	map[string]string
