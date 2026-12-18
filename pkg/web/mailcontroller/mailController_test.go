@@ -406,3 +406,17 @@ func TestMailController_Permissions(t *testing.T) {
 		}
 	}
 }
+
+func TestMailCreatePassesRequestContext(t *testing.T) {
+	service := mocks.NewMailChannelService(t)
+	controller := MailController{MailChannelService: service}
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	req, err := testhelper.NewJSONRequest(http.MethodPost, "/notification-channel/mail", testhelper.GetValidMailNotificationChannel())
+	require.NoError(t, err)
+	c.Request = req.WithContext(t.Context())
+	// database/sql may retain this context after Gin recycles the handler.
+	service.EXPECT().CreateMailChannel(c.Request.Context(), mock.Anything).Return(maildto.MailNotificationChannelResponse{}, nil).Once()
+	controller.CreateMailChannel(c)
+	require.Equal(t, http.StatusCreated, recorder.Code)
+}

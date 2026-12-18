@@ -1,7 +1,6 @@
 package mailcontroller
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -99,7 +98,7 @@ func (mc *CheckMailServerController) CheckMailServer(c *gin.Context) {
 		return
 	}
 
-	err := mc.notificationChannelServicer.CheckNotificationChannelConnectivity(context.Background(), mailServer.ToModel())
+	err := mc.notificationChannelServicer.CheckNotificationChannelConnectivity(c.Request.Context(), mailServer.ToModel())
 	if err != nil {
 		ginEx.AddError(c, err)
 		return

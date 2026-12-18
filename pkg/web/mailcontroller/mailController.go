@@ -1,7 +1,6 @@
 package mailcontroller
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -79,7 +78,7 @@ func (mc *MailController) CreateMailChannel(c *gin.Context) {
 		return
 	}
 
-	mailChannel, err := mc.MailChannelService.CreateMailChannel(c, channel)
+	mailChannel, err := mc.MailChannelService.CreateMailChannel(c.Request.Context(), channel)
 	if err != nil {
 		ginEx.AddError(c, err)
 		return
@@ -100,7 +99,7 @@ func (mc *MailController) CreateMailChannel(c *gin.Context) {
 //	@Failure		500		{object}	map[string]string
 //	@Router			/notification-channel/mail [get]
 func (mc *MailController) ListMailChannelsByType(c *gin.Context) {
-	channels, err := mc.Service.ListNotificationChannelsByType(c, models.ChannelTypeMail)
+	channels, err := mc.Service.ListNotificationChannelsByType(c.Request.Context(), models.ChannelTypeMail)
 	if err != nil {
 		ginEx.AddError(c, err)
 		return
@@ -131,7 +130,7 @@ func (mc *MailController) UpdateMailChannel(c *gin.Context) {
 	}
 
 	notificationChannel := maildto.MapMailToNotificationChannel(channel)
-	updated, err := mc.Service.UpdateNotificationChannel(c, id, notificationChannel)
+	updated, err := mc.Service.UpdateNotificationChannel(c.Request.Context(), id, notificationChannel)
 	if err != nil {
 		ginEx.AddError(c, err)
 		return
@@ -154,7 +153,7 @@ func (mc *MailController) UpdateMailChannel(c *gin.Context) {
 func (mc *MailController) DeleteMailChannel(c *gin.Context) {
 	id := c.Param("id")
 
-	if err := mc.Service.DeleteNotificationChannel(c, id); err != nil {
+	if err := mc.Service.DeleteNotificationChannel(c.Request.Context(), id); err != nil {
 		ginEx.AddError(c, err)
 		return
 	}
@@ -183,7 +182,7 @@ func (mc *MailController) CheckMailServer(c *gin.Context) {
 		return
 	}
 
-	err := mc.MailChannelService.CheckNotificationChannelEntityConnectivity(context.Background(), id, mailServer.ToModel())
+	err := mc.MailChannelService.CheckNotificationChannelEntityConnectivity(c.Request.Context(), id, mailServer.ToModel())
 	if err != nil {
 		ginEx.AddError(c, err)
 		return
