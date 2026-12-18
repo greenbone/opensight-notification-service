@@ -1,5 +1,7 @@
 package models
 
+import "strings"
+
 type NotificationChannel struct {
 	Id                       string      `json:"id" readonly:"true"`
 	CreatedAt                string      `json:"createdAt" readonly:"true"`
@@ -17,4 +19,18 @@ type NotificationChannel struct {
 	MaxEmailAttachmentSizeMb *int        `json:"maxEmailAttachmentSizeMb,omitempty"`
 	MaxEmailIncludeSizeMb    *int        `json:"maxEmailIncludeSizeMb,omitempty"`
 	SenderEmailAddress       *string     `json:"senderEmailAddress,omitempty"`
+}
+
+func (channel NotificationChannel) NeedsMailPassword() bool {
+	return channel.IsAuthenticationRequired != nil && *channel.IsAuthenticationRequired &&
+		channel.Password == nil
+}
+
+// CanReuseMailPassword prevents credential reuse across endpoints or accounts.
+func (saved NotificationChannel) CanReuseMailPassword(requested NotificationChannel) bool {
+	return saved.IsAuthenticationRequired != nil && *saved.IsAuthenticationRequired &&
+		saved.Password != nil && strings.TrimSpace(*saved.Password) != "" &&
+		saved.Domain != nil && requested.Domain != nil && strings.EqualFold(*saved.Domain, *requested.Domain) &&
+		saved.Port != nil && requested.Port != nil && *saved.Port == *requested.Port &&
+		saved.Username != nil && requested.Username != nil && *saved.Username == *requested.Username
 }

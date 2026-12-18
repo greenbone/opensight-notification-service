@@ -5,12 +5,13 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/greenbone/opensight-notification-service/pkg/errs"
 	"github.com/greenbone/opensight-notification-service/pkg/models"
 	"github.com/greenbone/opensight-notification-service/pkg/web/mailcontroller/maildto"
 )
 
 var (
-	ErrMailPasswordRequired    = errors.New("SMTP password required")
+	ErrMailPasswordRequired    = errs.ErrMailPasswordRequired
 	ErrMailChannelLimitReached = errors.New("mail channel limit reached")
 	ErrListMailChannels        = errors.New("failed to list mail channels")
 	ErrGetMailChannel          = errors.New("unable to get notification channel id and type")
@@ -87,8 +88,8 @@ func (m *mailChannelService) CheckNotificationChannelEntityConnectivity(
 		return errors.Join(ErrGetMailChannel, err)
 	}
 
-	if needsMailPassword(mailServer) {
-		if !canReuseMailPassword(channel, mailServer) {
+	if mailServer.NeedsMailPassword() {
+		if !channel.CanReuseMailPassword(mailServer) {
 			return ErrMailPasswordRequired
 		}
 		mailServer.Password = channel.Password
@@ -107,18 +108,4 @@ func (m *mailChannelService) mailChannelAlreadyExists(c context.Context) error {
 		return ErrMailChannelLimitReached
 	}
 	return nil
-}
-
-func needsMailPassword(channel models.NotificationChannel) bool {
-	return channel.IsAuthenticationRequired != nil && *channel.IsAuthenticationRequired &&
-		channel.Password == nil
-}
-
-// Never send a saved credential to a different SMTP endpoint or account.
-func canReuseMailPassword(saved, requested models.NotificationChannel) bool {
-	return saved.IsAuthenticationRequired != nil && *saved.IsAuthenticationRequired &&
-		saved.Password != nil && *saved.Password != "" &&
-		saved.Domain != nil && requested.Domain != nil && strings.EqualFold(*saved.Domain, *requested.Domain) &&
-		saved.Port != nil && requested.Port != nil && *saved.Port == *requested.Port &&
-		saved.Username != nil && requested.Username != nil && *saved.Username == *requested.Username
 }

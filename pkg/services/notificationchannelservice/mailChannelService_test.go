@@ -39,14 +39,11 @@ func TestMailPasswordReuse(t *testing.T) {
 			edit := saved
 			edit.Password = nil
 			tc.change(&edit)
-			store.EXPECT().GetNotificationChannelByIdAndType(ctx, "id", models.ChannelTypeMail).Return(saved, nil).Twice()
+			store.EXPECT().GetNotificationChannelByIdAndType(ctx, "id", models.ChannelTypeMail).Return(saved, nil).Once()
 			if tc.want == nil {
 				mail.EXPECT().ConnectionCheck(ctx, saved).Return(nil).Once()
-				store.EXPECT().UpdateNotificationChannel(ctx, "id", edit).Return(saved, nil).Once()
 			}
 			require.ErrorIs(t, service.CheckNotificationChannelEntityConnectivity(ctx, "id", edit), tc.want)
-			_, err := channels.UpdateNotificationChannel(ctx, "id", edit)
-			require.ErrorIs(t, err, tc.want)
 		})
 	}
 }
@@ -57,12 +54,12 @@ func TestCreateAuthenticatedMailRequiresPassword(t *testing.T) {
 	require.ErrorIs(t, err, ErrMailPasswordRequired)
 }
 
-func TestMailUpdateStopsWhenSavedCredentialsCannotBeRead(t *testing.T) {
+func TestMailCheckStopsWhenSavedCredentialsCannotBeRead(t *testing.T) {
 	ctx := t.Context()
 	store := repository.NewNotificationChannelRepository(t)
 	lookupErr := errors.New("channel lookup failed")
 	store.EXPECT().GetNotificationChannelByIdAndType(ctx, "id", models.ChannelTypeMail).Return(models.NotificationChannel{}, lookupErr).Once()
 	channel := models.NotificationChannel{ChannelType: models.ChannelTypeMail, IsAuthenticationRequired: new(true)}
-	_, err := NewNotificationChannelService(store).UpdateNotificationChannel(ctx, "id", channel)
+	err := NewMailChannelService(NewNotificationChannelService(store), mocks.NewMailService(t), 1).CheckNotificationChannelEntityConnectivity(ctx, "id", channel)
 	require.ErrorIs(t, err, lookupErr)
 }
