@@ -1,16 +1,13 @@
 package notificationchannelservice
 
 import (
-	"bufio"
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"io"
 	"net"
 	stdmail "net/mail"
 	"net/textproto"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -53,7 +50,6 @@ type MailService interface {
 }
 
 type mailService struct {
-	rootCAs *x509.CertPool
 }
 
 func NewMailService() MailService {
@@ -185,33 +181,17 @@ func mailConnectionError(err error) error {
 	if e, ok := errors.AsType[*textproto.Error](err); ok && e.Code == 454 {
 		return ErrMailTLS
 	}
-	if strings.HasPrefix(err.Error(), "tls:") || strings.HasPrefix(err.Error(), "remote error: tls:") {
+	if strings.HasPrefix(err.Error(), "STARTTLS mode set to:") ||
+		strings.HasPrefix(err.Error(), "tls:") || strings.HasPrefix(err.Error(), "remote error: tls:") {
 		return ErrMailTLS
 	}
 	return ErrMailSMTP
 }
 
 func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail.Client, error) {
-	cfg := &tls.Config{ServerName: *mailServer.Domain, MinVersion: mail.DefaultTLSMinVersion, RootCAs: m.rootCAs}
-	options := []mail.Option{
-		mail.WithTLSConfig(cfg),
-		mail.WithPort(*mailServer.Port),
-		mail.WithTimeout(5 * time.Second),
-	}
-
-	enforceTLS := mailServer.IsTlsEnforced != nil && *mailServer.IsTlsEnforced
-	switch {
-	case !enforceTLS:
-		options = append(options, mail.WithTLSPolicy(mail.TLSOpportunistic))
-	case *mailServer.Port == mail.DefaultPortSSL:
-		options = append(options, mail.WithSSL())
-	default:
-		// The dialer may already have negotiated implicit TLS. Let go-mail
-		// upgrade greeting-first connections, then enforce TLS in dialSMTP.
-		options = append(options,
-			mail.WithDialContextFunc(detectSMTPTransport(cfg)),
-			mail.WithTLSPolicy(mail.TLSOpportunistic),
-		)
+	policy := mail.TLSOpportunistic
+	if mailServer.IsTlsEnforced != nil && *mailServer.IsTlsEnforced {
+		policy = mail.TLSMandatory
 	}
 
 	if mailServer.IsAuthenticationRequired != nil && *mailServer.IsAuthenticationRequired {
@@ -222,69 +202,14 @@ func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail
 
 	client, err := mail.NewClient(
 		*mailServer.Domain,
-		options...,
+		mail.WithPort(*mailServer.Port),
+		mail.WithTimeout(5*time.Second),
+		mail.WithTLSPolicy(policy),
 	)
 	if err != nil {
 		return nil, errors.Join(err, ErrCreateMailClient)
 	}
 	return client, nil
-}
-
-// greetingConn preserves the SMTP greeting for go-mail after peeking.
-type greetingConn struct {
-	net.Conn
-	reader *bufio.Reader
-}
-
-func (c *greetingConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
-
-// STARTTLS servers speak first. Implicit TLS servers wait for a ClientHello.
-// Probe on the same connection so normal STARTTLS servers never see TLS
-// handshake bytes before the STARTTLS command.
-func detectSMTPTransport(cfg *tls.Config) mail.DialContextFunc {
-	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		var dialer net.Dialer
-		conn, err := dialer.DialContext(ctx, network, address)
-		if err != nil {
-			return nil, err
-		}
-		deadline := time.Now().Add(time.Second)
-		if end, ok := ctx.Deadline(); ok && end.Before(deadline) {
-			deadline = end
-		}
-		if err = conn.SetReadDeadline(deadline); err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
-		reader := bufio.NewReader(conn)
-		_, err = reader.Peek(1)
-		if err == nil {
-			// go-mail resets the connection deadline before reading the greeting.
-			return &greetingConn{Conn: conn, reader: reader}, nil
-		}
-		if !errors.Is(err, os.ErrDeadlineExceeded) {
-			_ = conn.Close()
-			return nil, err
-		}
-		if err = conn.SetReadDeadline(time.Time{}); err != nil {
-			_ = conn.Close()
-			return nil, err
-		}
-		secure := tls.Client(conn, cfg)
-		if err = secure.HandshakeContext(ctx); err == nil {
-			return secure, nil
-		}
-		_ = conn.Close()
-		// A delayed SMTP greeting can race the ClientHello. Reconnect once
-		// for STARTTLS only on a 220 greeting, never on a certificate error.
-		if header, ok := errors.AsType[tls.RecordHeaderError](err); ok {
-			switch string(header.RecordHeader[:4]) {
-			case "220 ", "220-":
-				return dialer.DialContext(ctx, network, address)
-			}
-		}
-		return nil, err
-	}
 }
 
 // dialSMTP selects authentication after EHLO and any STARTTLS upgrade.
@@ -294,17 +219,12 @@ func dialSMTP(ctx context.Context, client *mail.Client, channel models.Notificat
 	if err != nil {
 		return nil, errors.Join(err, mailConnectionError(err))
 	}
-	state, _ := session.TLSConnectionState()
-	// Never attempt AUTH or MAIL FROM without encryption on an enforced channel.
-	if channel.IsTlsEnforced != nil && *channel.IsTlsEnforced && !state.HandshakeComplete {
-		_ = session.Close()
-		return nil, ErrMailTLS
-	}
 	if channel.IsAuthenticationRequired == nil || !*channel.IsAuthenticationRequired {
 		return session, nil
 	}
 
 	_, advertised := session.Extension("AUTH")
+	state, _ := session.TLSConnectionState()
 	auth := smtpAuth(advertised, state, channel)
 	if auth == nil {
 		_ = client.CloseWithSMTPClient(session)
