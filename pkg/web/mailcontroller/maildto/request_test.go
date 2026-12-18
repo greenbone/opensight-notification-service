@@ -25,6 +25,9 @@ func TestMailCredentialValidation(t *testing.T) {
 	edit := CheckMailServerEntityRequest{Domain: "localhost", Port: 1025, Username: "user", IsAuthenticationRequired: true}
 	require.Empty(t, edit.Validate())
 	require.Nil(t, edit.ToModel().Password)
+	edit.Password = new("")
+	edit.Cleanup()
+	require.Nil(t, edit.ToModel().Password)
 	for _, blank := range []string{"", "   "} {
 		edit.Password = &blank
 		require.Equal(t, translation.PasswordIsRequired, edit.Validate()["password"])

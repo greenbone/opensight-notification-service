@@ -81,6 +81,10 @@ func (v CheckMailServerEntityRequest) ToModel() models.NotificationChannel {
 }
 
 func (r *CheckMailServerEntityRequest) Cleanup() {
+	// Older clients used an empty password to request reuse on a saved check.
+	if r.Password != nil && *r.Password == "" {
+		r.Password = nil
+	}
 	r.Domain = strings.TrimSpace(r.Domain)
 }
 
