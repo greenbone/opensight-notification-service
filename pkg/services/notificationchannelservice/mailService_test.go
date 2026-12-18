@@ -37,6 +37,7 @@ func TestMailConnectionCheck(t *testing.T) {
 	}{
 		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", "", false, nil},
 		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", false, ErrMailTLS},
+		{"enforcement blocks plaintext AUTH", true, "220 localhost", "250-localhost\r\n250 AUTH CRAM-MD5", "", true, ErrMailTLS},
 		{"mandatory STARTTLS missing", true, "220 localhost", "250 localhost", "", false, ErrMailTLS},
 		{"SMTP greeting rejected", false, "421 unavailable", "", "", false, ErrMailSMTP},
 		{"malformed sender", false, "220 localhost", "250 localhost", "invalid", false, ErrMailSenderRejected},
@@ -275,9 +276,11 @@ func TestMailTLS(t *testing.T) {
 		implicit  bool
 		authReply string
 	}{
+		{"implicit TLS on custom port", 2465, true, true, "235 authenticated"},
 		{"implicit TLS with Exchange LOGIN", 465, true, true, "235 authenticated"},
 		{"mandatory STARTTLS with Exchange LOGIN", 587, true, false, "235 authenticated"},
 		{"Exchange rejects LOGIN", 587, true, false, "535 authentication failed"},
+		{"delayed SMTP greeting", 1587, true, false, ""},
 		{"mandatory STARTTLS on custom port", 1025, true, false, ""},
 		{"opportunistic STARTTLS", 25, false, false, ""},
 		{"opportunistic STARTTLS with Exchange LOGIN", 587, false, false, "235 authenticated"},
@@ -289,6 +292,17 @@ func TestMailTLS(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
+				if tc.port == 1587 {
+					// Simulate a greeting arriving just after the ClientHello.
+					slow, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					_ = slow.SetDeadline(time.Now().Add(4 * time.Second))
+					_, _ = slow.Read(make([]byte, 8192))
+					_, _ = fmt.Fprint(slow, "220 localhost\r\n")
+					_ = slow.Close()
+				}
 				conn, err := listener.Accept()
 				if err != nil {
 					return
@@ -349,11 +363,10 @@ func TestMailTLS(t *testing.T) {
 				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: &tc.enforce,
 				IsAuthenticationRequired: new(tc.authReply != ""), Username: new("user"), Password: new("pass"),
 			}
-			client, err := (&mailService{}).createClient(channel)
+			client, err := (&mailService{rootCAs: roots}).createClient(channel)
 			require.NoError(t, err)
 			// Select the policy using the configured port, then dial the local test listener.
 			require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client))
-			require.NoError(t, client.SetTLSConfig(&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}))
 			session, err := dialSMTP(t.Context(), client, channel)
 			if strings.HasPrefix(tc.authReply, "535") {
 				require.Error(t, err)
