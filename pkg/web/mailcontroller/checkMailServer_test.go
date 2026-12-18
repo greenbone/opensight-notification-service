@@ -134,6 +134,7 @@ func TestCheckMailServer(t *testing.T) {
 		{notificationchannelservice.ErrMailAuthRequired, "SMTP authentication is required. Enable SMTP authentication and enter your credentials."},
 		{notificationchannelservice.ErrMailAuthTemporary, "SMTP authentication is temporarily unavailable. Try again later."},
 		{notificationchannelservice.ErrMailDisconnected, "The SMTP connection was interrupted. Try again later."},
+		{notificationchannelservice.ErrMailTemporary, "SMTP service is temporarily unavailable. Try again later."},
 		{notificationchannelservice.ErrMailSenderRejected, "The SMTP server rejected the sender address. Check the address and sending permissions."},
 		{notificationchannelservice.ErrMailAuth, "SMTP authentication failed. Check your username and password."},
 		{notificationchannelservice.ErrMailAuthUnsupported, "No compatible SMTP authentication method. Check the server and TLS settings."},

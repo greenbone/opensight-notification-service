@@ -23,6 +23,7 @@ var (
 	ErrMailAuthRequired      = errors.New("SMTP authentication required")
 	ErrMailAuthTemporary     = errors.New("SMTP authentication temporarily unavailable")
 	ErrMailDisconnected      = errors.New("SMTP connection interrupted")
+	ErrMailTemporary         = errors.New("SMTP service temporarily unavailable")
 	ErrMailSenderRejected    = errors.New("SMTP sender rejected")
 	ErrMailAuth              = errors.New("SMTP authentication failed")
 	ErrMailAuthUnsupported   = errors.New("no compatible SMTP authentication method")
@@ -155,6 +156,9 @@ func (m *mailService) ConnectionCheck(ctx context.Context, mailServer models.Not
 		}
 		if err := smtpClient.Mail(address); err != nil {
 			if reply, ok := errors.AsType[*textproto.Error](err); ok {
+				if reply.Code >= 400 && reply.Code < 500 {
+					return errors.Join(err, ErrMailTemporary)
+				}
 				if reply.Code == 530 {
 					if strings.Contains(strings.ToUpper(reply.Msg), "STARTTLS") {
 						return errors.Join(err, ErrMailTLS)

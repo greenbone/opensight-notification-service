@@ -444,6 +444,8 @@ func TestMailSenderCheck(t *testing.T) {
 		{"250 OK", nil},
 		{"530 Authentication required", ErrMailAuthRequired},
 		{"530 Must issue STARTTLS first", ErrMailTLS},
+		{"421 Service not available, closing transmission channel", ErrMailTemporary},
+		{"451 Try later", ErrMailTemporary},
 		{"553 Sender not authorized", ErrMailSenderRejected},
 		{"invalid SMTP response", ErrMailSMTP},
 	} {
@@ -469,6 +471,9 @@ func TestMailSenderCheck(t *testing.T) {
 					}
 					commands <- line
 					_ = server.PrintfLine("%s", reply)
+					if strings.HasPrefix(reply, "421 ") {
+						return // The relay closes the session without waiting for QUIT.
+					}
 				}
 			}()
 			err = NewMailService().ConnectionCheck(t.Context(), models.NotificationChannel{
@@ -479,6 +484,10 @@ func TestMailSenderCheck(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 			require.True(t, strings.HasPrefix(<-commands, "EHLO "))
 			require.Equal(t, "MAIL FROM:<\"sender name\"@example.com>", <-commands)
+			if strings.HasPrefix(tc.reply, "421 ") {
+				require.NotErrorIs(t, err, ErrMailSenderRejected)
+				return
+			}
 			require.Equal(t, "QUIT", <-commands)
 		})
 	}
