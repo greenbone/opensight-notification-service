@@ -5,6 +5,8 @@
 package maildto
 
 import (
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/greenbone/opensight-notification-service/pkg/translation"
@@ -64,4 +66,18 @@ func TestConnectionChecksForwardSender(t *testing.T) {
 	edit := CheckMailServerEntityRequest{SenderEmailAddress: sender}
 	require.Equal(t, sender, *create.ToModel().SenderEmailAddress)
 	require.Equal(t, sender, *edit.ToModel().SenderEmailAddress)
+}
+
+func TestMailSizeInt32Boundary(t *testing.T) {
+	request := MailNotificationChannelRequest{Domain: "localhost", Port: 25, ChannelName: "mail", SenderEmailAddress: "sender@example.com",
+		MaxEmailIncludeSizeMb: new(math.MaxInt32), MaxEmailAttachmentSizeMb: new(math.MaxInt32)}
+	require.Empty(t, request.Validate())
+	if strconv.IntSize > 32 {
+		limit := math.MaxInt32
+		limit++
+		request.MaxEmailIncludeSizeMb = &limit
+		request.MaxEmailAttachmentSizeMb = &limit
+		require.Equal(t, translation.InvalidMailSize, request.Validate()["maxEmailIncludeSizeMb"])
+		require.Equal(t, translation.InvalidMailSize, request.Validate()["maxEmailAttachmentSizeMb"])
+	}
 }
