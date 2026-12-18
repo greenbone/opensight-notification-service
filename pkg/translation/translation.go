@@ -9,6 +9,8 @@ const (
 	ValidWebhookUrlIsRequired = "Please enter a valid webhook URL."
 
 	// Email
+	InvalidMailPort            = "Enter a port between 1 and 65535."
+	InvalidMailSize            = "Enter a size between 1 and 2147483647 MB."
 	MailhubIsRequired          = "A mailhub is required."
 	MailSenderIsRequired       = "A sender email is required."
 	ValidEmailSenderIsRequired = "A valid sender email is required."

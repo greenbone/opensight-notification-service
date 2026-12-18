@@ -6,6 +6,7 @@ package notificationservice
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/greenbone/opensight-golang-libraries/pkg/notifications"
 	"github.com/greenbone/opensight-notification-service/pkg/models"
+	mail "github.com/greenbone/opensight-notification-service/pkg/services/notificationchannelservice"
 	"github.com/greenbone/opensight-notification-service/pkg/services/notificationservice/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -507,4 +509,41 @@ func Test_NotificationService_RetryLogic_QueueOverflow(t *testing.T) {
 		time.Sleep(baseDelayRetryForwarding * 10)
 		synctest.Wait()
 	})
+}
+
+func TestMailForwardRetryPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		retry  bool
+		reason string
+	}{
+		{err: mail.ErrMailTooLarge, reason: "The encoded email exceeds the configured size limit of 12 MB."},
+		{err: mail.ErrAttachmentsTooLarge, reason: "The attachments exceed the configured total attachment size limit of 5 MB."},
+		{err: mail.ErrMailAuth},
+		{err: mail.ErrMailAuthUnsupported},
+		{err: mail.ErrMailAuthTemporary, retry: true},
+		{err: mail.ErrMailTimeout, retry: true},
+		{err: mail.ErrMailTemporary, retry: true},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			repo := mocks.NewNotificationRepository(t)
+			channels := mocks.NewNotificationChannelService(t)
+			sender := mocks.NewMailService(t)
+			service := notificationService{store: repo, channelService: channels, mailService: sender, failedSends: make(chan SendTask, 1)}
+			task := SendTask{ctx: t.Context(), Notification: &models.Notification{Title: "test"}, Action: models.Action{Channel: models.ChannelReference{ID: "id", Type: models.ChannelTypeMail}}}
+			channel := models.NotificationChannel{MaxEmailIncludeSizeMb: new(12), MaxEmailAttachmentSizeMb: new(5)}
+			channels.EXPECT().GetNotificationChannelByIdAndType(mock.Anything, "id", models.ChannelTypeMail).Return(channel, nil).Once()
+			sender.EXPECT().SendMail(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(errors.Join(tc.err, mail.ErrSendingEmail)).Once()
+			if !tc.retry {
+				repo.EXPECT().CreateNotification(mock.Anything, mock.MatchedBy(func(n models.Notification) bool {
+					if tc.reason != "" && (!strings.Contains(n.Detail, tc.reason+" Delivery will not be retried.") || strings.Contains(n.Detail, "after 0 retries")) {
+						return false
+					}
+					return n.Level == notifications.LevelError && strings.Contains(n.Title, "Failed to forward")
+				})).Return(models.Notification{}, nil).Once()
+			}
+			service.forwardNotification(task)
+			require.Equal(t, tc.retry, len(service.failedSends) == 1)
+		})
+	}
 }

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/greenbone/opensight-notification-service/pkg/config"
 	"github.com/greenbone/opensight-notification-service/pkg/repository"
 	"github.com/jmoiron/sqlx"
@@ -107,4 +109,43 @@ func TestNewClientMigrationStateSchema(t *testing.T) {
 			require.False(t, dirty)
 		})
 	}
+}
+
+func TestMailUpgradePreservesStoredSettings(t *testing.T) {
+	cfg := pgtestdb.Custom(t, pgtestdb.Config{
+		DriverName: "postgres", User: "postgres", Password: "password", Host: "localhost", Port: "9632", Options: "sslmode=disable",
+		ForceTerminateConnections: true,
+	}, pgtestdb.NoopMigrator{})
+	source, err := iofs.New(repository.MigrationsFS, repository.MigrationDir)
+	require.NoError(t, err)
+	m, err := migrate.NewWithSourceInstance("iofs", source, cfg.URL())
+	require.NoError(t, err)
+	defer func() { _, _ = m.Close() }()
+	require.NoError(t, m.Migrate(7))
+	db, err := sqlx.Connect("postgres", cfg.URL())
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO notification_service.notification_channel
+                (channel_type,channel_name,is_tls_enforced,is_authentication_required,username,password) VALUES
+                ('mail','off',false,false,'old','secret'),
+                ('mail','on',true,true,'active','saved'),
+                ('mail','unset',NULL,false,NULL,NULL),
+                ('teams','other',false,false,'other','other')`)
+	require.NoError(t, err)
+	const snapshot = `SELECT to_jsonb(c)::text FROM notification_service.notification_channel c ORDER BY id`
+	var before []string
+	require.NoError(t, db.Select(&before, snapshot))
+	require.NoError(t, db.Close())
+
+	// Start the service against a populated database from the deployed version.
+	port, err := strconv.Atoi(cfg.Port)
+	require.NoError(t, err)
+	reopened, err := repository.NewClient(config.Database{
+		Host: cfg.Host, Port: port, User: cfg.User, Password: cfg.Password,
+		DBName: cfg.Database, SSLMode: "disable",
+	})
+	require.NoError(t, err)
+	defer func() { _ = reopened.Close() }()
+	var after []string
+	require.NoError(t, reopened.Select(&after, snapshot))
+	require.Equal(t, before, after)
 }

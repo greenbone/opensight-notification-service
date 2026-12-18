@@ -47,7 +47,7 @@ const docTemplatenotificationservice = `{
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/maildto.MailNotificationChannelRequest"
+                                "$ref": "#/definitions/maildto.MailNotificationChannelResponse"
                             }
                         }
                     },
@@ -94,7 +94,7 @@ const docTemplatenotificationservice = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/maildto.MailNotificationChannelRequest"
+                            "$ref": "#/definitions/maildto.MailNotificationChannelResponse"
                         }
                     },
                     "400": {
@@ -105,6 +105,9 @@ const docTemplatenotificationservice = `{
                                 "type": "string"
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Mail channel configuration error"
                     },
                     "500": {
                         "description": "Internal Server Error",
@@ -125,7 +128,7 @@ const docTemplatenotificationservice = `{
                         "KeycloakAuth": []
                     }
                 ],
-                "description": "Check if a mail server is reachable",
+                "description": "Checks SMTP connectivity and the configured TLS and authentication settings.\nIf senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.\nOmit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.",
                 "consumes": [
                     "application/json"
                 ],
@@ -149,7 +152,7 @@ const docTemplatenotificationservice = `{
                 ],
                 "responses": {
                     "204": {
-                        "description": "Mail server reachable"
+                        "description": "SMTP session established and envelope sender accepted if provided"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -161,7 +164,7 @@ const docTemplatenotificationservice = `{
                         }
                     },
                     "422": {
-                        "description": "Mail server error"
+                        "description": "SMTP check failed or the server rejected the envelope sender"
                     }
                 }
             }
@@ -173,7 +176,7 @@ const docTemplatenotificationservice = `{
                         "KeycloakAuth": []
                     }
                 ],
-                "description": "Update an existing mail notification channel",
+                "description": "Update an existing mail notification channel. Older clients may resubmit an unchanged non-positive size limit. Omit unset limits and use positive values for new limits.",
                 "consumes": [
                     "application/json"
                 ],
@@ -206,7 +209,7 @@ const docTemplatenotificationservice = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/maildto.MailNotificationChannelRequest"
+                            "$ref": "#/definitions/maildto.MailNotificationChannelResponse"
                         }
                     },
                     "400": {
@@ -217,6 +220,9 @@ const docTemplatenotificationservice = `{
                                 "type": "string"
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Mail channel configuration error"
                     },
                     "500": {
                         "description": "Internal Server Error",
@@ -272,7 +278,7 @@ const docTemplatenotificationservice = `{
                         "KeycloakAuth": []
                     }
                 ],
-                "description": "Check if a mail server is reachable",
+                "description": "Checks SMTP connectivity and the configured TLS and authentication settings.\nIf senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.\nOmit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.",
                 "consumes": [
                     "application/json"
                 ],
@@ -285,6 +291,13 @@ const docTemplatenotificationservice = `{
                 "summary": "Check mail server",
                 "parameters": [
                     {
+                        "type": "string",
+                        "description": "Mail channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
                         "description": "Mail server to check",
                         "name": "MailServerConfig",
                         "in": "body",
@@ -296,7 +309,7 @@ const docTemplatenotificationservice = `{
                 ],
                 "responses": {
                     "204": {
-                        "description": "Mail server reachable"
+                        "description": "SMTP session established and envelope sender accepted if provided"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -308,7 +321,7 @@ const docTemplatenotificationservice = `{
                         }
                     },
                     "422": {
-                        "description": "Mail server error"
+                        "description": "SMTP check failed or the server rejected the envelope sender"
                     }
                 }
             }
@@ -1543,10 +1556,17 @@ const docTemplatenotificationservice = `{
                     "default": false
                 },
                 "password": {
+                    "description": "Omit or send an empty string to reuse a saved password for the same endpoint and account without disabling TLS.",
                     "type": "string"
                 },
                 "port": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 65535,
+                    "minimum": 1
+                },
+                "senderEmailAddress": {
+                    "description": "Optional envelope sender to check with MAIL FROM. Omit to skip sender verification.",
+                    "type": "string"
                 },
                 "username": {
                     "type": "string"
@@ -1571,7 +1591,13 @@ const docTemplatenotificationservice = `{
                     "type": "string"
                 },
                 "port": {
-                    "type": "integer"
+                    "type": "integer",
+                    "maximum": 65535,
+                    "minimum": 1
+                },
+                "senderEmailAddress": {
+                    "description": "Optional envelope sender to check with MAIL FROM. Omit to skip sender verification.",
+                    "type": "string"
                 },
                 "username": {
                     "type": "string"
@@ -1600,13 +1626,57 @@ const docTemplatenotificationservice = `{
                     "default": false
                 },
                 "maxEmailAttachmentSizeMb": {
+                    "type": "integer",
+                    "maximum": 2147483647,
+                    "minimum": 1
+                },
+                "maxEmailIncludeSizeMb": {
+                    "type": "integer",
+                    "maximum": 2147483647,
+                    "minimum": 1
+                },
+                "password": {
+                    "description": "Required for authenticated creation, endpoint or account changes and TLS downgrades. Omit to keep the saved password on other edits.",
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer",
+                    "maximum": 65535,
+                    "minimum": 1
+                },
+                "senderEmailAddress": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "maildto.MailNotificationChannelResponse": {
+            "type": "object",
+            "properties": {
+                "channelName": {
+                    "type": "string"
+                },
+                "domain": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "isAuthenticationRequired": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "isTlsEnforced": {
+                    "type": "boolean",
+                    "default": false
+                },
+                "maxEmailAttachmentSizeMb": {
                     "type": "integer"
                 },
                 "maxEmailIncludeSizeMb": {
                     "type": "integer"
-                },
-                "password": {
-                    "type": "string"
                 },
                 "port": {
                     "type": "integer"

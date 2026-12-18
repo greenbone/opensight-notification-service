@@ -43,3 +43,5 @@ func (e *ErrValidation) Error() string {
 	}
 	return message
 }
+
+var ErrMailPasswordRequired = errors.New("SMTP password required")

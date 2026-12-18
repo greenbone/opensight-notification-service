@@ -163,9 +163,17 @@ definitions:
         default: false
         type: boolean
       password:
+        description: Omit or send an empty string to reuse a saved password for the
+          same endpoint and account without disabling TLS.
         type: string
       port:
+        maximum: 65535
+        minimum: 1
         type: integer
+      senderEmailAddress:
+        description: Optional envelope sender to check with MAIL FROM. Omit to skip
+          sender verification.
+        type: string
       username:
         type: string
     type: object
@@ -182,7 +190,13 @@ definitions:
       password:
         type: string
       port:
+        maximum: 65535
+        minimum: 1
         type: integer
+      senderEmailAddress:
+        description: Optional envelope sender to check with MAIL FROM. Omit to skip
+          sender verification.
+        type: string
       username:
         type: string
     type: object
@@ -202,11 +216,44 @@ definitions:
         default: false
         type: boolean
       maxEmailAttachmentSizeMb:
+        maximum: 2147483647
+        minimum: 1
+        type: integer
+      maxEmailIncludeSizeMb:
+        maximum: 2147483647
+        minimum: 1
+        type: integer
+      password:
+        description: Required for authenticated creation, endpoint or account changes
+          and TLS downgrades. Omit to keep the saved password on other edits.
+        type: string
+      port:
+        maximum: 65535
+        minimum: 1
+        type: integer
+      senderEmailAddress:
+        type: string
+      username:
+        type: string
+    type: object
+  maildto.MailNotificationChannelResponse:
+    properties:
+      channelName:
+        type: string
+      domain:
+        type: string
+      id:
+        type: string
+      isAuthenticationRequired:
+        default: false
+        type: boolean
+      isTlsEnforced:
+        default: false
+        type: boolean
+      maxEmailAttachmentSizeMb:
         type: integer
       maxEmailIncludeSizeMb:
         type: integer
-      password:
-        type: string
       port:
         type: integer
       senderEmailAddress:
@@ -569,7 +616,7 @@ paths:
           description: OK
           schema:
             items:
-              $ref: '#/definitions/maildto.MailNotificationChannelRequest'
+              $ref: '#/definitions/maildto.MailNotificationChannelResponse'
             type: array
         "500":
           description: Internal Server Error
@@ -599,13 +646,15 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/maildto.MailNotificationChannelRequest'
+            $ref: '#/definitions/maildto.MailNotificationChannelResponse'
         "400":
           description: Bad Request
           schema:
             additionalProperties:
               type: string
             type: object
+        "422":
+          description: Mail channel configuration error
         "500":
           description: Internal Server Error
           schema:
@@ -643,7 +692,9 @@ paths:
     put:
       consumes:
       - application/json
-      description: Update an existing mail notification channel
+      description: Update an existing mail notification channel. Older clients may
+        resubmit an unchanged non-positive size limit. Omit unset limits and use positive
+        values for new limits.
       parameters:
       - description: Mail channel ID
         in: path
@@ -662,13 +713,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/maildto.MailNotificationChannelRequest'
+            $ref: '#/definitions/maildto.MailNotificationChannelResponse'
         "400":
           description: Bad Request
           schema:
             additionalProperties:
               type: string
             type: object
+        "422":
+          description: Mail channel configuration error
         "500":
           description: Internal Server Error
           schema:
@@ -684,8 +737,16 @@ paths:
     post:
       consumes:
       - application/json
-      description: Check if a mail server is reachable
+      description: |-
+        Checks SMTP connectivity and the configured TLS and authentication settings.
+        If senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.
+        Omit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.
       parameters:
+      - description: Mail channel ID
+        in: path
+        name: id
+        required: true
+        type: string
       - description: Mail server to check
         in: body
         name: MailServerConfig
@@ -696,7 +757,7 @@ paths:
       - application/json
       responses:
         "204":
-          description: Mail server reachable
+          description: SMTP session established and envelope sender accepted if provided
         "400":
           description: Bad Request
           schema:
@@ -704,7 +765,7 @@ paths:
               type: string
             type: object
         "422":
-          description: Mail server error
+          description: SMTP check failed or the server rejected the envelope sender
       security:
       - KeycloakAuth: []
       summary: Check mail server
@@ -714,7 +775,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Check if a mail server is reachable
+      description: |-
+        Checks SMTP connectivity and the configured TLS and authentication settings.
+        If senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.
+        Omit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.
       parameters:
       - description: Mail server to check
         in: body
@@ -726,7 +790,7 @@ paths:
       - application/json
       responses:
         "204":
-          description: Mail server reachable
+          description: SMTP session established and envelope sender accepted if provided
         "400":
           description: Bad Request
           schema:
@@ -734,7 +798,7 @@ paths:
               type: string
             type: object
         "422":
-          description: Mail server error
+          description: SMTP check failed or the server rejected the envelope sender
       security:
       - KeycloakAuth: []
       summary: Check mail server

@@ -1,20 +1,30 @@
 package maildto
 
-import "github.com/greenbone/opensight-notification-service/pkg/models"
+import (
+	"github.com/greenbone/opensight-notification-service/pkg/helper"
+	"github.com/greenbone/opensight-notification-service/pkg/models"
+)
+
+func positiveLimit(value *int) *int {
+	if value != nil && *value > 0 {
+		return value
+	}
+	return nil
+}
 
 // MapNotificationChannelToMail maps NotificationChannel to MailNotificationChannelResponse.
 func MapNotificationChannelToMail(channel models.NotificationChannel) MailNotificationChannelResponse {
 	return MailNotificationChannelResponse{
 		Id:                       channel.Id,
 		ChannelName:              channel.ChannelName,
-		Domain:                   *channel.Domain,
-		Port:                     *channel.Port,
-		IsAuthenticationRequired: *channel.IsAuthenticationRequired,
-		IsTlsEnforced:            *channel.IsTlsEnforced,
+		Domain:                   helper.SafeDereference(channel.Domain),
+		Port:                     helper.SafeDereference(channel.Port),
+		IsAuthenticationRequired: helper.SafeDereference(channel.IsAuthenticationRequired),
+		IsTlsEnforced:            helper.SafeDereference(channel.IsTlsEnforced),
 		Username:                 channel.Username,
-		MaxEmailAttachmentSizeMb: channel.MaxEmailAttachmentSizeMb,
-		MaxEmailIncludeSizeMb:    channel.MaxEmailIncludeSizeMb,
-		SenderEmailAddress:       *channel.SenderEmailAddress,
+		MaxEmailAttachmentSizeMb: positiveLimit(channel.MaxEmailAttachmentSizeMb),
+		MaxEmailIncludeSizeMb:    positiveLimit(channel.MaxEmailIncludeSizeMb),
+		SenderEmailAddress:       helper.SafeDereference(channel.SenderEmailAddress),
 	}
 }
 

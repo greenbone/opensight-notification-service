@@ -1,7 +1,6 @@
 package mailcontroller
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -44,6 +43,10 @@ func (mc *CheckMailServerController) configureMappings(r errmap.ErrorRegistry) {
 		http.StatusInternalServerError,
 		errorResponses.ErrorInternalResponse,
 	)
+	registerMailConnectionErrors(r)
+}
+
+func registerMailConnectionErrors(r errmap.ErrorRegistry) {
 	r.Register(
 		notificationchannelservice.ErrCreateMailClient,
 		http.StatusUnprocessableEntity,
@@ -54,20 +57,46 @@ func (mc *CheckMailServerController) configureMappings(r errmap.ErrorRegistry) {
 		http.StatusUnprocessableEntity,
 		errorResponses.NewErrorGenericResponse("Server is unreachable"),
 	)
+	r.Register(notificationchannelservice.ErrMailPasswordRequired, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("Enter the SMTP password for this server and username."))
+	r.Register(notificationchannelservice.ErrMailAuthRequired, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP authentication is required. Enable SMTP authentication and enter your credentials."))
+	r.Register(notificationchannelservice.ErrMailAuthTemporary, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP authentication is temporarily unavailable. Try again later."))
+	r.Register(notificationchannelservice.ErrMailDisconnected, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("The SMTP connection was interrupted. Try again later."))
+	r.Register(notificationchannelservice.ErrMailTemporary, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP service is temporarily unavailable. Try again later."))
+	r.Register(notificationchannelservice.ErrMailSenderRejected, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("The SMTP server rejected the sender address. Check the address and sending permissions."))
+	r.Register(notificationchannelservice.ErrMailAuth, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP authentication failed. Check your username and password."))
+	r.Register(notificationchannelservice.ErrMailAuthUnsupported, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("No compatible SMTP authentication method. Check the server and TLS settings."))
+	r.Register(notificationchannelservice.ErrMailDNS, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("Could not resolve the SMTP server hostname"))
+	r.Register(notificationchannelservice.ErrMailTimeout, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP connection timed out"))
+	r.Register(notificationchannelservice.ErrMailTLS, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP TLS negotiation failed"))
+	r.Register(notificationchannelservice.ErrMailSMTP, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("SMTP handshake failed"))
 }
 
 // CheckMailServer
 //
 //	@Summary		Check mail server
-//	@Description	Check if a mail server is reachable
+//	@Description	Checks SMTP connectivity and the configured TLS and authentication settings.
+//	@Description	If senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.
+//	@Description	Omit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.
 //	@Tags			mail-channel
 //	@Accept			json
 //	@Produce		json
 //	@Security		KeycloakAuth
 //	@Param			MailServerConfig	body		maildto.CheckMailServerRequest	true	"Mail server to check"
-//	@Success		204 "Mail server reachable"
+//	@Success		204 "SMTP session established and envelope sender accepted if provided"
 //	@Failure		400			{object}	map[string]string
-//	@Failure		422 "Mail server error"
+//	@Failure		422 "SMTP check failed or the server rejected the envelope sender"
 //	@Router			/notification-channel/mail/check [post]
 func (mc *CheckMailServerController) CheckMailServer(c *gin.Context) {
 	var mailServer maildto.CheckMailServerRequest
@@ -75,7 +104,7 @@ func (mc *CheckMailServerController) CheckMailServer(c *gin.Context) {
 		return
 	}
 
-	err := mc.notificationChannelServicer.CheckNotificationChannelConnectivity(context.Background(), mailServer.ToModel())
+	err := mc.notificationChannelServicer.CheckNotificationChannelConnectivity(c.Request.Context(), mailServer.ToModel())
 	if err != nil {
 		ginEx.AddError(c, err)
 		return

@@ -45,6 +45,46 @@ The secret `DB_PASSWORD` can be also passed by file. Simply pass the path to the
 service by appending `_FILE` to the env var name, i.e. `DB_PASSWORD_FILE`. If the secret is supplied in both ways, the
 one directly passed by env var takes precedence.
 
+### SMTP transport security
+
+Use the SMTP host and port provided by your administrator. The service uses
+the configured port for both connection checks and delivery.
+
+- **SMTP enforced TLS on** requires a verified TLS connection before
+  authentication or delivery. If the server sends an SMTP greeting, the
+  service requires STARTTLS. If the server waits for the client to start
+  TLS, the service uses implicit TLS. Both modes work on any configured
+  port, including 465. The service waits up to one second for a greeting
+  before trying implicit TLS.
+- **SMTP enforced TLS off** uses plaintext SMTP even when the server offers
+  STARTTLS. Only use this setting on trusted networks.
+
+Upgrades leave the saved TLS flag unchanged. This version uses plaintext
+immediately for existing channels with enforcement off. The previous version
+required STARTTLS with the switch off and implicit TLS with it on. During
+a rolling upgrade, each instance uses its own transport behavior. For a relay
+that requires STARTTLS, enable enforcement and test the connection on the
+upgraded service. Older instances cannot use that setting for STARTTLS.
+
+Authenticated channels need a password on creation. Omit the password on
+edits to reuse it for the same host, port and username. Changing any of
+these or disabling TLS requires re-entering the password. Saved connection
+checks also accept an empty password for reuse. Upgrading preserves stored
+credentials, including those on channels with authentication disabled.
+This version ignores those inactive credentials and clears them when you
+save with authentication disabled. The previous version stored credentials
+without performing SMTP AUTH. Use **Test connection** to verify saved
+credentials and **Edit Password** to replace missing or invalid ones.
+
+Both versions use database schema version 7 and the same credential format.
+Keep the database encryption key and salt the same across instances. Older
+non-positive size limits count as unset. A form opened on the previous
+version can save those values unchanged. New limits must be positive.
+
+On encrypted connections, the service prefers PLAIN
+and LOGIN over NTLM. It never uses PLAIN or LOGIN on an unencrypted connection
+or retries rejected credentials with another mechanism.
+
 ## Running
 
 > The following instructions are targeted at openSight developers. As end user the services should be run in
@@ -95,6 +135,12 @@ for postgres).
 To build run `make build`. The rest API docs can be generated with `make api-docs`.
 
 ## Testing
+
+Run `make` before pushing. It regenerates mocks and API documentation, runs
+lint and govulncheck, builds the service, and runs the tests with PostgreSQL
+via Docker Compose. Review any generated changes before committing.
+
+To run just the tests, use
 
 ```shell
 make test

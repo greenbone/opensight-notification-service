@@ -85,7 +85,9 @@ func buildUpdateNotificationChannelQuery(in models.NotificationChannel) string {
             is_tls_enforced = :is_tls_enforced,
             username = :username,`
 
-	if in.Password != nil {
+	if in.IsAuthenticationRequired != nil && !*in.IsAuthenticationRequired {
+		query += `password = NULL,`
+	} else if in.Password != nil {
 		query += `password = :password,`
 	}
 
@@ -210,13 +212,33 @@ func (r *notificationChannelRepository) UpdateNotificationChannel(
 		return in, fmt.Errorf("could not begin transaction: %w", err)
 	}
 
+	defer func() { _ = tx.Rollback() }()
+
+	// Check values carried over from a saved channel under the same lock as the write.
+	if in.ChannelType == models.ChannelTypeMail && (in.NeedsMailPassword() || in.HasLegacyMailLimits()) {
+		var saved notificationChannelRow
+		err := tx.GetContext(ctx, &saved, `SELECT * FROM notification_service.notification_channel
+            WHERE id = $1 AND channel_type = $2 FOR UPDATE`, id, models.ChannelTypeMail)
+		if errors.Is(err, sql.ErrNoRows) {
+			return in, errs.ErrItemNotFound
+		}
+		if err != nil {
+			return in, fmt.Errorf("lock mail channel: %w", err)
+		}
+		if invalid := saved.ToModel().ValidateLegacyMailLimits(in); len(invalid) != 0 {
+			return in, invalid
+		}
+		if in.NeedsMailPassword() && !r.decrypt(saved).ToModel().CanReuseMailPassword(in) {
+			return in, errs.ErrMailPasswordRequired
+		}
+	}
+
 	stmt, err := tx.PrepareNamedContext(ctx, buildUpdateNotificationChannelQuery(in))
 	if err != nil {
 		return in, fmt.Errorf("prepare failed: %w", err)
 	}
 	defer func() {
 		_ = stmt.Close()
-		_ = tx.Rollback()
 	}()
 
 	var row notificationChannelRow
@@ -258,6 +280,13 @@ func (r *notificationChannelRepository) encrypt(row notificationChannelRow) (not
 }
 
 func (r *notificationChannelRepository) decrypt(row notificationChannelRow) notificationChannelRow {
+	// Older mail edits could leave credentials behind when disabling AUTH.
+	// Keep them out of the form and scheduled checks without rewriting the row.
+	if row.ChannelType == string(models.ChannelTypeMail) && (row.IsAuthenticationRequired == nil || !*row.IsAuthenticationRequired) {
+		row.Username, row.Password = nil, nil
+		return row
+	}
+
 	if row.Password != nil && strings.TrimSpace(*row.Password) != "" {
 		dPasswd := *row.Password
 		dcPassword, err := r.encryptManager.Decrypt([]byte(dPasswd))
