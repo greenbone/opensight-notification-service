@@ -70,6 +70,16 @@ func Test_NotificationChannelRepository_CRUD(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Updated Channel", updated.ChannelName)
 
+	// Disabling authentication must clear the previously encrypted password.
+	updated.IsAuthenticationRequired = new(false)
+	updated.Username, updated.Password = nil, nil
+	_, err = repo.UpdateNotificationChannel(ctx, created.Id, updated)
+	require.NoError(t, err)
+	stored, err := repo.GetNotificationChannelById(ctx, created.Id)
+	require.NoError(t, err)
+	require.Nil(t, stored.Password)
+	require.Nil(t, stored.Username)
+
 	// Delete
 	err = repo.DeleteNotificationChannel(ctx, created.Id)
 	require.NoError(t, err)

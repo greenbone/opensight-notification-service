@@ -5,6 +5,7 @@
 package notificationchannelservice
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/greenbone/opensight-notification-service/pkg/models"
@@ -54,4 +55,14 @@ func TestCreateAuthenticatedMailRequiresPassword(t *testing.T) {
 	service := NewMailChannelService(mocks.NewNotificationChannelService(t), mocks.NewMailService(t), 1)
 	_, err := service.CreateMailChannel(t.Context(), maildto.MailNotificationChannelRequest{IsAuthenticationRequired: true, Username: new("user")})
 	require.ErrorIs(t, err, ErrMailPasswordRequired)
+}
+
+func TestMailUpdateStopsWhenSavedCredentialsCannotBeRead(t *testing.T) {
+	ctx := t.Context()
+	store := repository.NewNotificationChannelRepository(t)
+	lookupErr := errors.New("channel lookup failed")
+	store.EXPECT().GetNotificationChannelByIdAndType(ctx, "id", models.ChannelTypeMail).Return(models.NotificationChannel{}, lookupErr).Once()
+	channel := models.NotificationChannel{ChannelType: models.ChannelTypeMail, IsAuthenticationRequired: new(true)}
+	_, err := NewNotificationChannelService(store).UpdateNotificationChannel(ctx, "id", channel)
+	require.ErrorIs(t, err, lookupErr)
 }

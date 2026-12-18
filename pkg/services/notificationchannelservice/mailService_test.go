@@ -9,7 +9,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http/httptest"
 	"net/textproto"
@@ -28,12 +30,14 @@ func TestMailConnectionCheck(t *testing.T) {
 		enforced bool
 		greeting string
 		hello    string
+		sender   string
 		want     error
 	}{
-		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", nil},
-		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", ErrMailTLS},
-		{"implicit TLS against plaintext", true, "220 localhost", "", ErrMailTLS},
-		{"SMTP greeting rejected", false, "421 unavailable", "", ErrMailSMTP},
+		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", "", nil},
+		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", ErrMailTLS},
+		{"implicit TLS against plaintext", true, "220 localhost", "", "", ErrMailTLS},
+		{"SMTP greeting rejected", false, "421 unavailable", "", "", ErrMailSMTP},
+		{"malformed sender", false, "220 localhost", "250 localhost", "invalid", ErrMailSenderRejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -65,6 +69,7 @@ func TestMailConnectionCheck(t *testing.T) {
 			}()
 			err = NewMailService().ConnectionCheck(t.Context(), models.NotificationChannel{
 				Domain: new("127.0.0.1"), Port: new(listener.Addr().(*net.TCPAddr).Port), IsTlsEnforced: &tc.enforced,
+				SenderEmailAddress: &tc.sender,
 			})
 			require.ErrorIs(t, err, tc.want)
 		})
@@ -72,6 +77,10 @@ func TestMailConnectionCheck(t *testing.T) {
 }
 
 func TestMailConnectionError(t *testing.T) {
+	require.ErrorIs(t, mailConnectionError(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), ErrMailTLS)
+	require.ErrorIs(t, mailConnectionError(errors.New("remote error: tls: handshake failure")), ErrMailTLS)
+	require.ErrorIs(t, mailConnectionError(mail.ErrNoSupportedAuthDiscovered), ErrMailAuthUnsupported)
+	require.ErrorIs(t, mailConnectionError(errors.New("server does not support SMTP AUTH")), ErrMailAuthUnsupported)
 	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: &net.DNSError{}}), ErrMailDNS)
 	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: context.DeadlineExceeded}), ErrMailTimeout)
 	require.ErrorIs(t, mailConnectionError(&net.OpError{Op: "dial", Err: net.ErrClosed}), ErrMailServerUnreachable)
@@ -157,6 +166,30 @@ func TestMailDelivery(t *testing.T) {
 	}
 }
 
+func TestMailInvalidPort(t *testing.T) {
+	channel := models.NotificationChannel{Domain: new("localhost"), Port: new(65536)}
+	service := NewMailService()
+	require.ErrorIs(t, service.ConnectionCheck(t.Context(), channel), ErrCreateMailClient)
+	err := service.SendMail(t.Context(), channel, "recipient@example.com", "subject", "body")
+	require.ErrorIs(t, err, ErrCreateMailClient)
+	require.ErrorIs(t, err, mail.ErrInvalidPort)
+}
+
+func TestMailSizeReadFailure(t *testing.T) {
+	msg := mail.NewMsg()
+	msg.SetBodyString(mail.TypeTextHTML, "body")
+	require.NoError(t, msg.AttachReader("report.txt", strings.NewReader("report")))
+	msg.GetAttachments()[0].Writer = func(io.Writer) (int64, error) { return 0, io.ErrUnexpectedEOF }
+	for _, channel := range []models.NotificationChannel{
+		{MaxEmailAttachmentSizeMb: new(1)},
+		{MaxEmailIncludeSizeMb: new(1)},
+	} {
+		err := checkMailSize(msg, channel)
+		require.ErrorIs(t, err, ErrCreatingMailMessage)
+		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	}
+}
+
 func TestMailSizeLimits(t *testing.T) {
 	msg := mail.NewMsg()
 	msg.SetBodyString(mail.TypeTextHTML, "body")
@@ -238,6 +271,7 @@ func TestMailSenderCheck(t *testing.T) {
 		{"530 Authentication required", ErrMailAuthRequired},
 		{"530 Must issue STARTTLS first", ErrMailTLS},
 		{"553 Sender not authorized", ErrMailSenderRejected},
+		{"invalid SMTP response", ErrMailSMTP},
 	} {
 		t.Run(tc.reply, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
