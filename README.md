@@ -68,10 +68,10 @@ the STARTTLS connection before resuming delivery.
 Authenticated channels need a password on creation. Omit the password on
 edits to reuse it for the same host, port and username. Changing any of
 these or disabling TLS requires re-entering the password. Saved connection
-checks also accept an empty password for reuse. Disabling authentication
-clears both credentials. The upgrade also removes stored credentials from
-mail channels with authentication disabled. Check authenticated channels for missing
-credentials before resuming delivery.
+checks also accept an empty password for reuse. Upgrading preserves stored
+credentials, including those on channels with authentication disabled.
+Saving a channel with authentication disabled clears both credentials.
+Check authenticated channels for missing credentials before resuming delivery.
 
 On encrypted connections, the service prefers PLAIN
 and LOGIN over NTLM. It never uses PLAIN or LOGIN on an unencrypted connection
