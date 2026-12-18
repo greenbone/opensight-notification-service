@@ -51,9 +51,10 @@ Enable **SMTP enforced TLS** to require encryption. Port 465 uses implicit TLS.
 All other ports, including 25 and 587, require STARTTLS. If the server does
 not offer STARTTLS, the connection fails before authentication or delivery.
 
-When upgrading, check channels with enforcement disabled. STARTTLS is now optional.
-If the server does not advertise STARTTLS, messages can travel in plaintext.
-Enable enforcement on existing channels that require encrypted delivery.
+The upgrade enables TLS enforcement for existing mail channels to preserve
+their encryption requirement. New channels can opt out. With enforcement
+disabled, the service uses STARTTLS when advertised and otherwise allows
+plaintext delivery. Only disable enforcement on trusted networks.
 For servers using implicit TLS on a custom port, use port 465 instead.
 
 After implicit TLS or a successful STARTTLS upgrade, the service prefers PLAIN
