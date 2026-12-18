@@ -267,45 +267,76 @@ func TestMailSizeLimits(t *testing.T) {
 func TestMailTLS(t *testing.T) {
 	// Reuse the standard library's localhost certificate without disabling verification.
 	fixture := httptest.NewTLSServer(nil)
-	defer fixture.Close()
+	t.Cleanup(fixture.Close)
 	roots := x509.NewCertPool()
 	roots.AddCert(fixture.Certificate())
 	for _, tc := range []struct {
 		name      string
 		port      int
 		authReply string
+		deliver   bool
+		implicit  bool
+		delayed   bool
+		untrusted bool
 	}{
-		{"STARTTLS on port 2465", 2465, "235 authenticated"},
-		{"STARTTLS on port 465", 465, "235 authenticated"},
-		{"mandatory STARTTLS with Exchange LOGIN", 587, "235 authenticated"},
-		{"Exchange rejects LOGIN", 587, "535 authentication failed"},
-		{"mandatory STARTTLS on custom port", 1025, ""},
-		{"STARTTLS on port 25", 25, ""},
+		{name: "authenticated STARTTLS delivery", authReply: "235 authenticated", deliver: true},
+		{name: "STARTTLS on port 465", port: 465, authReply: "235 authenticated"},
+		{name: "mandatory STARTTLS with Exchange LOGIN", port: 587, authReply: "235 authenticated"},
+		{name: "Exchange rejects LOGIN", port: 587, authReply: "535 authentication failed"},
+		{name: "mandatory STARTTLS on custom port", port: 1025},
+		{name: "STARTTLS on port 25", port: 25},
+		{name: "implicit TLS on port 465", port: 465, authReply: "235 authenticated", implicit: true},
+		{name: "implicit TLS on custom port", port: 2465, implicit: true},
+		{name: "authenticated implicit TLS delivery", authReply: "235 authenticated", deliver: true, implicit: true},
+		{name: "delayed greeting requires STARTTLS on reconnect", port: 587, delayed: true},
+		{name: "untrusted implicit TLS", port: 465, implicit: true, untrusted: true},
+		{name: "untrusted STARTTLS", port: 587, untrusted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			require.NoError(t, err)
 			defer func() { require.NoError(t, listener.Close()) }()
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
+				if tc.delayed {
+					// Simulate a greeting arriving just after the client starts TLS.
+					first, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					defer func() { _ = first.Close() }()
+					_ = first.SetDeadline(time.Now().Add(5 * time.Second))
+					var header [5]byte
+					if _, err = io.ReadFull(first, header[:]); err != nil || header[0] != 22 {
+						t.Error("expected TLS ClientHello before delayed greeting")
+						return
+					}
+					_, _ = io.WriteString(first, "220 localhost\r\n")
+				}
 				conn, err := listener.Accept()
 				if err != nil {
 					return
 				}
 				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-				plain := textproto.NewConn(conn)
-				_ = plain.PrintfLine("220 localhost")
-				if line, _ := plain.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
-					return
+				if !tc.implicit {
+					plain := textproto.NewConn(conn)
+					_ = plain.PrintfLine("220 localhost")
+					if line, _ := plain.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
+						return
+					}
+					_ = plain.PrintfLine("250-localhost\r\n250 STARTTLS")
+					if line, _ := plain.ReadLine(); line != "STARTTLS" {
+						return
+					}
+					_ = plain.PrintfLine("220 ready")
 				}
-				_ = plain.PrintfLine("250-localhost\r\n250 STARTTLS")
-				if line, _ := plain.ReadLine(); line != "STARTTLS" {
-					return
-				}
-				_ = plain.PrintfLine("220 ready")
 				secure := textproto.NewConn(tls.Server(conn, fixture.TLS))
+				if tc.implicit {
+					_ = secure.PrintfLine("220 localhost")
+				}
 				if line, _ := secure.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
 					return
 				}
@@ -334,6 +365,24 @@ func TestMailTLS(t *testing.T) {
 						_ = secure.PrintfLine("501 canceled")
 					}
 				}
+				if tc.deliver {
+					for _, expected := range []string{"NOOP", "MAIL FROM:<from@example.com>", "RCPT TO:<to@example.com>", "DATA", "NOOP", "RSET"} {
+						line, err := secure.ReadLine()
+						if err != nil || line != expected {
+							t.Errorf("want %q over TLS, got %q (%v)", expected, line, err)
+							return
+						}
+						if line == "DATA" {
+							_ = secure.PrintfLine("354 send message")
+							body, err := secure.ReadDotBytes()
+							if err != nil || !strings.Contains(string(body), "encrypted body") {
+								t.Error("missing encrypted body")
+								return
+							}
+						}
+						_ = secure.PrintfLine("250 OK")
+					}
+				}
 				if line, _ := secure.ReadLine(); line != "QUIT" {
 					t.Error("expected QUIT without another authentication attempt")
 					return
@@ -344,12 +393,29 @@ func TestMailTLS(t *testing.T) {
 				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: new(true),
 				IsAuthenticationRequired: new(tc.authReply != ""), Username: new("user"), Password: new("pass"),
 			}
-			client, err := (&mailService{}).createClient(channel)
+			if tc.deliver {
+				channel.Port = new(listener.Addr().(*net.TCPAddr).Port)
+				channel.SenderEmailAddress = new("from@example.com")
+				service := mailService{rootCAs: roots}
+				require.NoError(t, service.SendMail(t.Context(), channel, "to@example.com", "test", "encrypted body"))
+				<-done
+				return
+			}
+			service := mailService{rootCAs: roots}
+			if tc.untrusted {
+				service.rootCAs = x509.NewCertPool()
+			}
+			client, err := service.createClient(channel)
 			require.NoError(t, err)
 			// Select the policy using the configured port, then dial the local test listener.
 			require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client))
-			require.NoError(t, client.SetTLSConfig(&tls.Config{RootCAs: roots, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS12}))
-			session, err := dialSMTP(t.Context(), client, channel)
+			session, err := service.dialSMTP(t.Context(), client, channel)
+			if tc.untrusted {
+				require.ErrorIs(t, err, ErrMailTLS)
+				require.ErrorAs(t, err, new(*tls.CertificateVerificationError))
+				<-done
+				return
+			}
 			if strings.HasPrefix(tc.authReply, "535") {
 				require.Error(t, err)
 				require.ErrorIs(t, err, ErrMailAuth)
