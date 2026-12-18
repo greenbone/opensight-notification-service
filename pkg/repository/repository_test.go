@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/greenbone/opensight-notification-service/pkg/config"
 	"github.com/greenbone/opensight-notification-service/pkg/repository"
 	"github.com/jmoiron/sqlx"
@@ -105,6 +107,42 @@ func TestNewClientMigrationStateSchema(t *testing.T) {
 				pq.QuoteIdentifier(testCase.wantSchema)+".schema_migrations").Scan(&version, &dirty))
 			require.Greater(t, version, uint(0))
 			require.False(t, dirty)
+		})
+	}
+}
+
+func TestMailUpgradePreservesTLS(t *testing.T) {
+	for _, version := range []uint{7, 8} {
+		t.Run(strconv.Itoa(int(version)), func(t *testing.T) {
+			cfg := pgtestdb.Custom(t, pgtestdb.Config{
+				DriverName: "postgres", User: "postgres", Password: "password", Host: "localhost", Port: "9632", Options: "sslmode=disable",
+				ForceTerminateConnections: true,
+			}, pgtestdb.NoopMigrator{})
+			source, err := iofs.New(repository.MigrationsFS, repository.MigrationDir)
+			require.NoError(t, err)
+			m, err := migrate.NewWithSourceInstance("iofs", source, cfg.URL())
+			require.NoError(t, err)
+			defer func() { _, _ = m.Close() }()
+			require.NoError(t, m.Migrate(7))
+			db, err := sqlx.Connect("postgres", cfg.URL())
+			require.NoError(t, err)
+			defer func() { _ = db.Close() }()
+			_, err = db.Exec(`INSERT INTO notification_service.notification_channel
+                (channel_type,channel_name,is_tls_enforced,is_authentication_required,username,password) VALUES
+                ('mail','off',false,false,'old','secret'),
+                ('mail','on',true,true,'active','saved'),
+                ('mail','unset',NULL,false,NULL,NULL),
+                ('teams','other',false,false,'other','other')`)
+			require.NoError(t, err)
+			if version == 8 {
+				// Simulate an existing migration record from the earlier build.
+				require.NoError(t, m.Force(8))
+			}
+			require.NoError(t, m.Up())
+			var rows []string
+			require.NoError(t, db.Select(&rows, `SELECT concat(channel_name,'/',is_tls_enforced::text,'/',username,'/',password)
+            FROM notification_service.notification_channel ORDER BY channel_name`))
+			require.Equal(t, []string{"off/false//", "on/true/active/saved", "other/false/other/other", "unset///"}, rows)
 		})
 	}
 }
