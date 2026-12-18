@@ -63,6 +63,8 @@ func registerMailConnectionErrors(r errmap.ErrorRegistry) {
 		errorResponses.NewErrorGenericResponse("SMTP authentication is required. Enable SMTP authentication and enter your credentials."))
 	r.Register(notificationchannelservice.ErrMailAuthTemporary, http.StatusUnprocessableEntity,
 		errorResponses.NewErrorGenericResponse("SMTP authentication is temporarily unavailable. Try again later."))
+	r.Register(notificationchannelservice.ErrMailDisconnected, http.StatusUnprocessableEntity,
+		errorResponses.NewErrorGenericResponse("The SMTP connection was interrupted. Try again later."))
 	r.Register(notificationchannelservice.ErrMailSenderRejected, http.StatusUnprocessableEntity,
 		errorResponses.NewErrorGenericResponse("The SMTP server rejected the sender address. Check the address and sending permissions."))
 	r.Register(notificationchannelservice.ErrMailAuth, http.StatusUnprocessableEntity,

@@ -7,14 +7,18 @@ package mailcontroller
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/greenbone/keycloak-client-golang/auth"
 	"github.com/greenbone/opensight-golang-libraries/pkg/httpassert"
+	"github.com/greenbone/opensight-notification-service/pkg/models"
 	"github.com/greenbone/opensight-notification-service/pkg/services/notificationchannelservice"
 	"github.com/greenbone/opensight-notification-service/pkg/services/notificationchannelservice/mocks"
 	"github.com/greenbone/opensight-notification-service/pkg/web/errmap"
@@ -129,6 +133,7 @@ func TestCheckMailServer(t *testing.T) {
 		{notificationchannelservice.ErrMailServerUnreachable, "Server is unreachable"},
 		{notificationchannelservice.ErrMailAuthRequired, "SMTP authentication is required. Enable SMTP authentication and enter your credentials."},
 		{notificationchannelservice.ErrMailAuthTemporary, "SMTP authentication is temporarily unavailable. Try again later."},
+		{notificationchannelservice.ErrMailDisconnected, "The SMTP connection was interrupted. Try again later."},
 		{notificationchannelservice.ErrMailSenderRejected, "The SMTP server rejected the sender address. Check the address and sending permissions."},
 		{notificationchannelservice.ErrMailAuth, "SMTP authentication failed. Check your username and password."},
 		{notificationchannelservice.ErrMailAuthUnsupported, "No compatible SMTP authentication method. Check the server and TLS settings."},
@@ -158,6 +163,59 @@ func TestCheckMailServer(t *testing.T) {
 				"type": "greenbone/generic-error",
 				"title": %q
 			}`, tc.title))
+		})
+	}
+}
+
+func TestCheckMailServerStalledAuth(t *testing.T) {
+	for _, tc := range []struct{ name, path string }{
+		{"unsaved", "/notification-channel/mail/check"},
+		{"saved", "/notification-channel/mail/mail-id-1/check"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			defer func() { _ = listener.Close() }()
+			authCommand := make(chan string, 1)
+			go func() {
+				defer close(authCommand)
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				defer func() { _ = conn.Close() }()
+				_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+				server := textproto.NewConn(conn)
+				_ = server.PrintfLine("220 localhost")
+				if line, _ := server.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
+					return
+				}
+				_ = server.PrintfLine("250-localhost\r\n250 AUTH CRAM-MD5")
+				line, _ := server.ReadLine()
+				authCommand <- line
+				// Withhold the AUTH response until the client times out and disconnects.
+				_, _ = server.ReadLine()
+			}()
+
+			registry := errmap.NewRegistry()
+			engine := testhelper.NewTestWebEngine(registry)
+			middleware, err := auth.NewGinAuthMiddleware(integrationTests.NewTestJwtParser())
+			require.NoError(t, err)
+			store := mocks.NewNotificationChannelService(t)
+			service := notificationchannelservice.NewMailChannelService(store, notificationchannelservice.NewMailService(), 1)
+			AddCheckMailServerController(engine, service, middleware, registry)
+			NewMailController(engine, store, service, middleware, registry)
+			if tc.name == "saved" {
+				store.EXPECT().GetNotificationChannelByIdAndType(mock.Anything, "mail-id-1", models.ChannelTypeMail).
+					Return(getValidNotificationChannel(), nil).Once()
+			}
+			httpassert.New(t, engine).Post(tc.path).
+				Content(fmt.Sprintf(`{"domain":"127.0.0.1","port":%d,"isAuthenticationRequired":true,"username":"user","password":"pass"}`, listener.Addr().(*net.TCPAddr).Port)).
+				AuthJwt(integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin)).
+				Expect().StatusCode(http.StatusUnprocessableEntity).
+				JsonPath("$.title", "SMTP connection timed out")
+			require.Equal(t, "AUTH CRAM-MD5", <-authCommand)
 		})
 	}
 }

@@ -129,6 +129,7 @@ func TestMailDelivery(t *testing.T) {
 		recipient                string
 		want                     error
 	}{
+		{"disconnect during AUTH", "disconnect", "pass", "", ErrMailDisconnected},
 		{"authenticated delivery", "user", "pass", "recipient@example.com", nil},
 		{"delivery rejected during authentication", "user", "wrong", "recipient@example.com", ErrMailAuth},
 		{"recipient rejected after authentication", "user", "pass", "unknown@example.com", ErrSendingEmail},
@@ -161,6 +162,9 @@ func TestMailDelivery(t *testing.T) {
 					case strings.HasPrefix(line, "EHLO "):
 						_ = server.PrintfLine("250-localhost\r\n250 AUTH CRAM-MD5")
 					case line == "AUTH CRAM-MD5":
+						if tc.username == "disconnect" {
+							return
+						}
 						_ = server.PrintfLine("334 dGVzdA==")
 						response, _ := server.ReadLine()
 						// CRAM-MD5 response for user/pass and the challenge "test".
@@ -478,6 +482,13 @@ func TestMailSenderCheck(t *testing.T) {
 }
 
 func TestTemporaryAuthenticationError(t *testing.T) {
+	timeout := &net.OpError{Op: "read", Err: context.DeadlineExceeded}
+	for _, cause := range []error{timeout, errors.Join(timeout, &textproto.Error{Code: 535})} {
+		err := mailAuthError(cause)
+		require.ErrorIs(t, err, ErrMailTimeout)
+		require.NotErrorIs(t, err, ErrMailAuth)
+	}
+	require.ErrorIs(t, mailAuthError(&textproto.Error{Code: 538}), ErrMailTLS)
 	reply := &textproto.Error{Code: 454, Msg: "Temporary authentication failure"}
 	require.ErrorIs(t, mailAuthError(reply), ErrMailAuthTemporary)
 	require.ErrorIs(t, mailConnectionError(reply), ErrMailTLS)

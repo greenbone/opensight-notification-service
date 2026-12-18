@@ -22,6 +22,7 @@ import (
 var (
 	ErrMailAuthRequired      = errors.New("SMTP authentication required")
 	ErrMailAuthTemporary     = errors.New("SMTP authentication temporarily unavailable")
+	ErrMailDisconnected      = errors.New("SMTP connection interrupted")
 	ErrMailSenderRejected    = errors.New("SMTP sender rejected")
 	ErrMailAuth              = errors.New("SMTP authentication failed")
 	ErrMailAuthUnsupported   = errors.New("no compatible SMTP authentication method")
@@ -175,8 +176,16 @@ func mailConnectionError(err error) error {
 	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
 		return ErrMailTimeout
 	}
-	if e, ok := errors.AsType[*net.OpError](err); ok && e.Op == "dial" {
-		return ErrMailServerUnreachable
+	if e, ok := errors.AsType[*net.OpError](err); ok {
+		if e.Op == "dial" {
+			return ErrMailServerUnreachable
+		}
+		if e.Op == "read" || e.Op == "write" {
+			return ErrMailDisconnected
+		}
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return ErrMailDisconnected
 	}
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return ErrMailTLS
@@ -320,8 +329,19 @@ func (m *mailService) dialSMTP(ctx context.Context, client *mail.Client, channel
 }
 
 func mailAuthError(err error) error {
-	if reply, ok := errors.AsType[*textproto.Error](err); ok && reply.Code >= 400 && reply.Code < 500 {
+	// A transport timeout is not evidence that the relay rejected credentials.
+	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
+		return errors.Join(err, ErrMailTimeout)
+	}
+	reply, ok := errors.AsType[*textproto.Error](err)
+	if !ok {
+		return errors.Join(err, mailConnectionError(err))
+	}
+	if reply.Code >= 400 && reply.Code < 500 {
 		return errors.Join(err, ErrMailAuthTemporary)
+	}
+	if reply.Code == 538 || (reply.Code == 530 && strings.Contains(strings.ToUpper(reply.Msg), "STARTTLS")) {
+		return errors.Join(err, ErrMailTLS)
 	}
 	return errors.Join(err, ErrMailAuth)
 }
