@@ -36,7 +36,8 @@ func TestMailConnectionCheck(t *testing.T) {
 		want     error
 	}{
 		{"plaintext without STARTTLS", false, "220 localhost", "250 localhost", "", false, nil},
-		{"advertised STARTTLS rejected", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", false, ErrMailTLS},
+		{"TLS off ignores STARTTLS", false, "220 localhost", "250-localhost\r\n250 STARTTLS", "", false, nil},
+		{"advertised STARTTLS rejected", true, "220 localhost", "250-localhost\r\n250 STARTTLS", "", false, ErrMailTLS},
 		{"enforcement blocks plaintext AUTH", true, "220 localhost", "250-localhost\r\n250 AUTH CRAM-MD5", "", true, ErrMailTLS},
 		{"mandatory STARTTLS missing", true, "220 localhost", "250 localhost", "", false, ErrMailTLS},
 		{"SMTP greeting rejected", false, "421 unavailable", "", "", false, ErrMailSMTP},
@@ -272,16 +273,14 @@ func TestMailTLS(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		port      int
-		enforce   bool
 		authReply string
 	}{
-		{"STARTTLS on port 2465", 2465, true, "235 authenticated"},
-		{"STARTTLS on port 465", 465, true, "235 authenticated"},
-		{"mandatory STARTTLS with Exchange LOGIN", 587, true, "235 authenticated"},
-		{"Exchange rejects LOGIN", 587, true, "535 authentication failed"},
-		{"mandatory STARTTLS on custom port", 1025, true, ""},
-		{"opportunistic STARTTLS", 25, false, ""},
-		{"opportunistic STARTTLS with Exchange LOGIN", 587, false, "235 authenticated"},
+		{"STARTTLS on port 2465", 2465, "235 authenticated"},
+		{"STARTTLS on port 465", 465, "235 authenticated"},
+		{"mandatory STARTTLS with Exchange LOGIN", 587, "235 authenticated"},
+		{"Exchange rejects LOGIN", 587, "535 authentication failed"},
+		{"mandatory STARTTLS on custom port", 1025, ""},
+		{"STARTTLS on port 25", 25, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -296,7 +295,6 @@ func TestMailTLS(t *testing.T) {
 				}
 				defer func() { _ = conn.Close() }()
 				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-
 				plain := textproto.NewConn(conn)
 				_ = plain.PrintfLine("220 localhost")
 				if line, _ := plain.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
@@ -308,7 +306,6 @@ func TestMailTLS(t *testing.T) {
 				}
 				_ = plain.PrintfLine("220 ready")
 				secure := textproto.NewConn(tls.Server(conn, fixture.TLS))
-
 				if line, _ := secure.ReadLine(); !strings.HasPrefix(line, "EHLO ") {
 					return
 				}
@@ -344,7 +341,7 @@ func TestMailTLS(t *testing.T) {
 				_ = secure.PrintfLine("221 bye")
 			}()
 			channel := models.NotificationChannel{
-				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: &tc.enforce,
+				Domain: new("127.0.0.1"), Port: &tc.port, IsTlsEnforced: new(true),
 				IsAuthenticationRequired: new(tc.authReply != ""), Username: new("user"), Password: new("pass"),
 			}
 			client, err := (&mailService{}).createClient(channel)

@@ -189,7 +189,7 @@ func mailConnectionError(err error) error {
 }
 
 func (m *mailService) createClient(mailServer models.NotificationChannel) (*mail.Client, error) {
-	policy := mail.TLSOpportunistic
+	policy := mail.NoTLS
 	if mailServer.IsTlsEnforced != nil && *mailServer.IsTlsEnforced {
 		policy = mail.TLSMandatory
 	}

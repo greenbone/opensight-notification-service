@@ -54,9 +54,8 @@ first byte are unsupported.
 
 - **SMTP enforced TLS on** requires STARTTLS and a valid server certificate
   before authentication or delivery.
-- **SMTP enforced TLS off** uses STARTTLS when advertised and allows plaintext
-  delivery if the server does not offer STARTTLS. A failed TLS handshake
-  ends the connection.
+- **SMTP enforced TLS off** uses plaintext SMTP even when the server offers
+  STARTTLS. Only use this setting on trusted networks.
 
 Upgrades preserve the saved setting. Earlier versions required STARTTLS
 even when enforcement was off. Enable enforcement before upgrading if your
