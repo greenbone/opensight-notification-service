@@ -171,6 +171,8 @@ definitions:
         minimum: 1
         type: integer
       senderEmailAddress:
+        description: Optional envelope sender to check with MAIL FROM. Omit to skip
+          sender verification.
         type: string
       username:
         type: string
@@ -192,6 +194,8 @@ definitions:
         minimum: 1
         type: integer
       senderEmailAddress:
+        description: Optional envelope sender to check with MAIL FROM. Omit to skip
+          sender verification.
         type: string
       username:
         type: string
@@ -731,7 +735,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Check if a mail server is reachable
+      description: |-
+        Checks SMTP connectivity and the configured TLS and authentication settings.
+        If senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.
+        Omit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.
       parameters:
       - description: Mail channel ID
         in: path
@@ -748,7 +755,7 @@ paths:
       - application/json
       responses:
         "204":
-          description: Mail server reachable
+          description: SMTP session established and envelope sender accepted if provided
         "400":
           description: Bad Request
           schema:
@@ -756,7 +763,7 @@ paths:
               type: string
             type: object
         "422":
-          description: Mail server error
+          description: SMTP check failed or the server rejected the envelope sender
       security:
       - KeycloakAuth: []
       summary: Check mail server
@@ -766,7 +773,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Check if a mail server is reachable
+      description: |-
+        Checks SMTP connectivity and the configured TLS and authentication settings.
+        If senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.
+        Omit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.
       parameters:
       - description: Mail server to check
         in: body
@@ -778,7 +788,7 @@ paths:
       - application/json
       responses:
         "204":
-          description: Mail server reachable
+          description: SMTP session established and envelope sender accepted if provided
         "400":
           description: Bad Request
           schema:
@@ -786,7 +796,7 @@ paths:
               type: string
             type: object
         "422":
-          description: Mail server error
+          description: SMTP check failed or the server rejected the envelope sender
       security:
       - KeycloakAuth: []
       summary: Check mail server

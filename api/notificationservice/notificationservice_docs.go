@@ -128,7 +128,7 @@ const docTemplatenotificationservice = `{
                         "KeycloakAuth": []
                     }
                 ],
-                "description": "Check if a mail server is reachable",
+                "description": "Checks SMTP connectivity and the configured TLS and authentication settings.\nIf senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.\nOmit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.",
                 "consumes": [
                     "application/json"
                 ],
@@ -152,7 +152,7 @@ const docTemplatenotificationservice = `{
                 ],
                 "responses": {
                     "204": {
-                        "description": "Mail server reachable"
+                        "description": "SMTP session established and envelope sender accepted if provided"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -164,7 +164,7 @@ const docTemplatenotificationservice = `{
                         }
                     },
                     "422": {
-                        "description": "Mail server error"
+                        "description": "SMTP check failed or the server rejected the envelope sender"
                     }
                 }
             }
@@ -278,7 +278,7 @@ const docTemplatenotificationservice = `{
                         "KeycloakAuth": []
                     }
                 ],
-                "description": "Check if a mail server is reachable",
+                "description": "Checks SMTP connectivity and the configured TLS and authentication settings.\nIf senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.\nOmit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.",
                 "consumes": [
                     "application/json"
                 ],
@@ -309,7 +309,7 @@ const docTemplatenotificationservice = `{
                 ],
                 "responses": {
                     "204": {
-                        "description": "Mail server reachable"
+                        "description": "SMTP session established and envelope sender accepted if provided"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -321,7 +321,7 @@ const docTemplatenotificationservice = `{
                         }
                     },
                     "422": {
-                        "description": "Mail server error"
+                        "description": "SMTP check failed or the server rejected the envelope sender"
                     }
                 }
             }
@@ -1565,6 +1565,7 @@ const docTemplatenotificationservice = `{
                     "minimum": 1
                 },
                 "senderEmailAddress": {
+                    "description": "Optional envelope sender to check with MAIL FROM. Omit to skip sender verification.",
                     "type": "string"
                 },
                 "username": {
@@ -1595,6 +1596,7 @@ const docTemplatenotificationservice = `{
                     "minimum": 1
                 },
                 "senderEmailAddress": {
+                    "description": "Optional envelope sender to check with MAIL FROM. Omit to skip sender verification.",
                     "type": "string"
                 },
                 "username": {

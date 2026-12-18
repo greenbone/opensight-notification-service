@@ -12,7 +12,8 @@ import (
 
 // CheckMailServerRequest check mail server request
 type CheckMailServerRequest struct {
-	Domain                   string `json:"domain"`
+	Domain string `json:"domain"`
+	// Optional envelope sender to check with MAIL FROM. Omit to skip sender verification.
 	SenderEmailAddress       string `json:"senderEmailAddress,omitempty"`
 	Port                     int    `json:"port" minimum:"1" maximum:"65535"`
 	IsAuthenticationRequired bool   `json:"isAuthenticationRequired" default:"false"`
@@ -59,7 +60,8 @@ func (v CheckMailServerRequest) Validate() models.ValidationErrors {
 
 // CheckMailServerEntityRequest check mail server entity request
 type CheckMailServerEntityRequest struct {
-	Domain                   string `json:"domain"`
+	Domain string `json:"domain"`
+	// Optional envelope sender to check with MAIL FROM. Omit to skip sender verification.
 	SenderEmailAddress       string `json:"senderEmailAddress,omitempty"`
 	Port                     int    `json:"port" minimum:"1" maximum:"65535"`
 	IsAuthenticationRequired bool   `json:"isAuthenticationRequired" default:"false"`

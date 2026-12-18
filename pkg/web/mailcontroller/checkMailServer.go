@@ -86,15 +86,17 @@ func registerMailConnectionErrors(r errmap.ErrorRegistry) {
 // CheckMailServer
 //
 //	@Summary		Check mail server
-//	@Description	Check if a mail server is reachable
+//	@Description	Checks SMTP connectivity and the configured TLS and authentication settings.
+//	@Description	If senderEmailAddress is provided, the check also uses MAIL FROM to verify that the server accepts the envelope sender.
+//	@Description	Omit senderEmailAddress to skip this step. The check ends before RCPT TO or DATA, so it neither verifies recipients nor sends a message.
 //	@Tags			mail-channel
 //	@Accept			json
 //	@Produce		json
 //	@Security		KeycloakAuth
 //	@Param			MailServerConfig	body		maildto.CheckMailServerRequest	true	"Mail server to check"
-//	@Success		204 "Mail server reachable"
+//	@Success		204 "SMTP session established and envelope sender accepted if provided"
 //	@Failure		400			{object}	map[string]string
-//	@Failure		422 "Mail server error"
+//	@Failure		422 "SMTP check failed or the server rejected the envelope sender"
 //	@Router			/notification-channel/mail/check [post]
 func (mc *CheckMailServerController) CheckMailServer(c *gin.Context) {
 	var mailServer maildto.CheckMailServerRequest
