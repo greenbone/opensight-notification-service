@@ -206,6 +206,7 @@ func TestMailDelivery(t *testing.T) {
 			require.ErrorIs(t, err, tc.want)
 			if tc.want != nil && tc.recipient != "" {
 				require.ErrorIs(t, err, ErrSendingEmail)
+				require.True(t, IsPermanentMailError(err))
 				require.Empty(t, delivered)
 			}
 			if tc.want == nil {
@@ -486,6 +487,7 @@ func TestMailSenderCheck(t *testing.T) {
 			require.Equal(t, "MAIL FROM:<\"sender name\"@example.com>", <-commands)
 			if strings.HasPrefix(tc.reply, "421 ") {
 				require.NotErrorIs(t, err, ErrMailSenderRejected)
+				require.False(t, IsPermanentMailError(err))
 				return
 			}
 			require.Equal(t, "QUIT", <-commands)
@@ -499,6 +501,7 @@ func TestTemporaryAuthenticationError(t *testing.T) {
 		err := mailAuthError(cause)
 		require.ErrorIs(t, err, ErrMailTimeout)
 		require.NotErrorIs(t, err, ErrMailAuth)
+		require.False(t, IsPermanentMailError(err))
 	}
 	require.ErrorIs(t, mailAuthError(&textproto.Error{Code: 538}), ErrMailTLS)
 	reply := &textproto.Error{Code: 454, Msg: "Temporary authentication failure"}

@@ -6,6 +6,7 @@ package notificationservice
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"github.com/greenbone/opensight-golang-libraries/pkg/notifications"
 	"github.com/greenbone/opensight-golang-libraries/pkg/query"
 	"github.com/greenbone/opensight-notification-service/pkg/models"
+	"github.com/greenbone/opensight-notification-service/pkg/services/notificationchannelservice"
 )
 
 const (
@@ -193,7 +195,7 @@ func (s *notificationService) processRules(ctx context.Context, notification mod
 }
 
 // forwardNotification sends the notification according to the action.
-// If sending fails, it is scheduled for retry with exponential backoff.
+// Only retry transient mail failures.
 func (s *notificationService) forwardNotification(sendTask SendTask) {
 	ctx := sendTask.ctx
 	notification := *sendTask.Notification
@@ -214,6 +216,10 @@ func (s *notificationService) forwardNotification(sendTask SendTask) {
 		err := s.mailService.SendMail(ctx, channel, action.Recipient, subject, body)
 		if err != nil {
 			logs.Ctx(ctx).Err(err).Int("attempt", sendTask.attempt).Msg("failed to send mail")
+			if notificationchannelservice.IsPermanentMailError(err) {
+				s.reportFailedForward(sendTask, mailSizeFailureReason(err, channel))
+				return
+			}
 			s.scheduleRetry(sendTask)
 		}
 	case models.ChannelTypeTeams:
@@ -246,19 +252,7 @@ func (s *notificationService) scheduleRetry(sendTask SendTask) {
 			Int("retries", sendTask.attempt).
 			Msg("Dropping message after maximum of retries")
 
-		// Inform User about lost forwards
-		_, err := s.store.CreateNotification(sendTask.ctx, models.Notification{
-			Origin: "Communication service",
-			// OriginClass unset, no rules will be applied to this, so the value is not utilized
-			Timestamp: time.Now().Format(time.RFC3339Nano),
-			Title:     fmt.Sprintf("Failed to forward notification %q", sendTask.Notification.Title),
-			Detail: fmt.Sprintf("Notification %q from %s could not be forwarded to channel %s after %d retries. No more retries will be attempted for this notification, however you can see the notification in this view. Please check the channel configuration and availability if the issue persists.",
-				sendTask.Notification.Title, sendTask.Notification.Timestamp, sendTask.Action.Channel.Name, sendTask.attempt),
-			Level: notifications.LevelError,
-		})
-		if err != nil { // we are out of options here, so just log
-			logs.Ctx(sendTask.ctx).Err(err).Msg("failed to create user facing notification for dropped message")
-		}
+		s.reportFailedForward(sendTask, "")
 		return
 	}
 	sendTask.nextExecution = time.Now().Add(exponentialBackoff(baseDelayRetryForwarding, sendTask.attempt))
@@ -360,4 +354,38 @@ func convertToMarkDownMessage(subject, body string) string {
 	markdownMessage := fmt.Sprintf("**%s**\n\n%s", subject, body)
 
 	return markdownMessage
+}
+
+// Use the configured limit from this attempt and keep raw SMTP errors out of the notification.
+func mailSizeFailureReason(err error, channel models.NotificationChannel) string {
+	switch {
+	case errors.Is(err, notificationchannelservice.ErrMailTooLarge) && channel.MaxEmailIncludeSizeMb != nil:
+		return fmt.Sprintf("The encoded email exceeds the configured size limit of %d MB.", *channel.MaxEmailIncludeSizeMb)
+	case errors.Is(err, notificationchannelservice.ErrAttachmentsTooLarge) && channel.MaxEmailAttachmentSizeMb != nil:
+		return fmt.Sprintf("The attachments exceed the configured total attachment size limit of %d MB.", *channel.MaxEmailAttachmentSizeMb)
+	default:
+		return ""
+	}
+}
+
+func (s *notificationService) reportFailedForward(sendTask SendTask, reason string) {
+	detail := fmt.Sprintf("Notification %q from %s could not be forwarded to channel %s",
+		sendTask.Notification.Title, sendTask.Notification.Timestamp, sendTask.Action.Channel.Name)
+	if reason != "" {
+		detail += ". " + reason + " Delivery will not be retried."
+	} else {
+		detail += fmt.Sprintf(" after %d retries. No more retries will be attempted for this notification, however you can see the notification in this view. Please check the channel configuration and availability if the issue persists.", sendTask.attempt)
+	}
+	// Inform User about lost forwards
+	_, err := s.store.CreateNotification(sendTask.ctx, models.Notification{
+		Origin: "Communication service",
+		// OriginClass unset, no rules will be applied to this, so the value is not utilized
+		Timestamp: time.Now().Format(time.RFC3339Nano),
+		Title:     fmt.Sprintf("Failed to forward notification %q", sendTask.Notification.Title),
+		Detail:    detail,
+		Level:     notifications.LevelError,
+	})
+	if err != nil { // we are out of options here, so just log
+		logs.Ctx(sendTask.ctx).Err(err).Msg("failed to create user facing notification for dropped message")
+	}
 }

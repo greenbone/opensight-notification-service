@@ -350,6 +350,16 @@ func mailAuthError(err error) error {
 	return errors.Join(err, ErrMailAuth)
 }
 
+// IsPermanentMailError identifies failures that retrying the same message cannot resolve.
+func IsPermanentMailError(err error) bool {
+	if send, ok := errors.AsType[*mail.SendError](err); ok && send.ErrorCode() >= 500 && send.ErrorCode() < 600 {
+		return true
+	}
+	return errors.Is(err, ErrMailTooLarge) || errors.Is(err, ErrAttachmentsTooLarge) ||
+		errors.Is(err, ErrMailAuth) || errors.Is(err, ErrMailAuthUnsupported) ||
+		errors.Is(err, ErrCreatingMailMessage) || errors.Is(err, ErrCreateMailClient)
+}
+
 // Keep go-mail's SCRAM preference. On encrypted sessions prefer PLAIN and
 // LOGIN over NTLM because SMTP channels have no NT domain setting.
 func smtpAuth(advertised string, state tls.ConnectionState, channel models.NotificationChannel) smtp.Auth {
