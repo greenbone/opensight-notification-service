@@ -73,6 +73,7 @@ func TestMailTLS(t *testing.T) {
 	roots.AddCert(fixture.Certificate())
 	for _, tc := range []struct {
 		name      string
+		host      string
 		port      int
 		authReply string
 		deliver   bool
@@ -80,6 +81,13 @@ func TestMailTLS(t *testing.T) {
 		delayed   bool
 		untrusted bool
 	}{
+		{name: "IPv6 STARTTLS check", host: "::1", authReply: "235 authenticated"},
+		{name: "IPv6 implicit TLS check", host: "::1", implicit: true, authReply: "235 authenticated"},
+		{name: "IPv6 STARTTLS delivery", host: "::1", deliver: true, authReply: "235 authenticated"},
+		{name: "IPv6 implicit TLS delivery", host: "::1", deliver: true, implicit: true, authReply: "235 authenticated"},
+		{name: "legacy IPv6 STARTTLS delivery", host: "[0:0:0:0:0:0:0:1]", deliver: true, authReply: "235 authenticated"},
+		{name: "legacy IPv6 implicit TLS check", host: "[::1]", implicit: true, authReply: "235 authenticated"},
+		{name: "untrusted IPv6 STARTTLS", host: "::1", untrusted: true},
 		{name: "authenticated STARTTLS delivery", authReply: "235 authenticated", deliver: true},
 		{name: "STARTTLS on port 465", port: 465, authReply: "235 authenticated"},
 		{name: "mandatory STARTTLS with Exchange LOGIN", port: 587, authReply: "235 authenticated"},
@@ -95,7 +103,11 @@ func TestMailTLS(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			address := "127.0.0.1:0"
+			if tc.host != "" {
+				address = "[::1]:0"
+			}
+			listener, err := net.Listen("tcp", address)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, listener.Close()) }()
 			done := make(chan struct{})
@@ -197,7 +209,10 @@ func TestMailTLS(t *testing.T) {
 			if tc.untrusted {
 				cfg.RootCAs = x509.NewCertPool()
 			}
-			if tc.deliver {
+			if tc.host != "" {
+				cfg.Host = tc.host
+			}
+			if tc.deliver || tc.host != "" {
 				cfg.Port = listener.Addr().(*net.TCPAddr).Port
 			}
 			client, err := New(cfg)
@@ -210,7 +225,9 @@ func TestMailTLS(t *testing.T) {
 				return
 			}
 			// Configure the requested port, then redirect the transport to the local listener.
-			require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client.transport))
+			if tc.host == "" {
+				require.NoError(t, mail.WithPort(listener.Addr().(*net.TCPAddr).Port)(client.transport))
+			}
 			err = client.Check(t.Context(), "")
 			if tc.untrusted {
 				require.ErrorIs(t, err, ErrTLS)
@@ -249,4 +266,9 @@ func TestTemporaryAuthenticationError(t *testing.T) {
 func TestInvalidPort(t *testing.T) {
 	_, err := New(Config{Host: "localhost", Port: 65536})
 	require.ErrorIs(t, err, mail.ErrInvalidPort)
+}
+
+func TestInvalidIPv6Host(t *testing.T) {
+	_, err := New(Config{Host: "[[::1]]", Port: 2525})
+	require.Error(t, err)
 }

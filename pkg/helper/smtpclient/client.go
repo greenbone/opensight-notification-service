@@ -12,6 +12,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/greenbone/opensight-notification-service/pkg/policy"
 	"github.com/wneessen/go-mail"
 	"github.com/wneessen/go-mail/smtp"
 )
@@ -36,6 +37,11 @@ type Client struct {
 // New configures a client without connecting. RequireTLS selects implicit TLS
 // or mandatory STARTTLS. With RequireTLS off, the connection stays plaintext.
 func New(cfg Config) (*Client, error) {
+	host, err := policy.SMTPHost(cfg.Host)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Host = host
 	c := &Client{host: cfg.Host}
 	if cfg.Credentials != nil {
 		credentials := *cfg.Credentials

@@ -188,3 +188,16 @@ func TestMailPasswordReuseWaitsForConcurrentUpdate(t *testing.T) {
 	require.Equal(t, "replacement.example.com", *saved.Domain)
 	require.Equal(t, "second", *saved.Password)
 }
+
+func TestLegacySMTPRead(t *testing.T) {
+	row := notificationChannelRow{ChannelType: string(models.ChannelTypeMail), Domain: new("[2001:0DB8::10]"), Port: new(587), Username: new("user"), Password: new("saved"), IsAuthenticationRequired: new(true)}
+	saved := row.ToModel()
+	require.Equal(t, "2001:db8::10", *saved.Domain)
+	edit := saved
+	edit.Password = nil
+	edit.Domain = new("2001:db8::10")
+	require.True(t, saved.CanReuseMailPassword(edit))
+	edit.Domain = new("2001:db8::11")
+	require.False(t, saved.CanReuseMailPassword(edit))
+	require.Equal(t, "[2001:0DB8::10]", *row.Domain)
+}

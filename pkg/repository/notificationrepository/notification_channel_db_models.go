@@ -1,6 +1,9 @@
 package notificationrepository
 
-import "github.com/greenbone/opensight-notification-service/pkg/models"
+import (
+	"github.com/greenbone/opensight-notification-service/pkg/models"
+	"github.com/greenbone/opensight-notification-service/pkg/policy"
+)
 
 var empty = notificationChannelRow{}
 
@@ -24,6 +27,10 @@ type notificationChannelRow struct {
 }
 
 func (r notificationChannelRow) ToModel() models.NotificationChannel {
+	if r.ChannelType == string(models.ChannelTypeMail) && r.Domain != nil {
+		host, _ := policy.SMTPHost(*r.Domain)
+		r.Domain = &host
+	}
 	return models.NotificationChannel{
 		Id:                       r.Id,
 		CreatedAt:                r.CreatedAt,
