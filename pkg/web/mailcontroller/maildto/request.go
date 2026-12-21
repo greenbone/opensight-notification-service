@@ -36,7 +36,7 @@ func (v CheckMailServerRequest) ToModel() models.NotificationChannel {
 }
 
 func (r *CheckMailServerRequest) Cleanup() {
-	r.Domain, _ = policy.SMTPHost(strings.TrimSpace(r.Domain))
+	r.Domain = cleanMailHost(r.Domain)
 }
 
 func (v CheckMailServerRequest) Validate() models.ValidationErrors {
@@ -87,7 +87,7 @@ func (r *CheckMailServerEntityRequest) Cleanup() {
 	if r.Password != nil && *r.Password == "" {
 		r.Password = nil
 	}
-	r.Domain, _ = policy.SMTPHost(strings.TrimSpace(r.Domain))
+	r.Domain = cleanMailHost(r.Domain)
 }
 
 func (v CheckMailServerEntityRequest) Validate() models.ValidationErrors {
@@ -125,7 +125,7 @@ type MailNotificationChannelRequest struct {
 }
 
 func (r *MailNotificationChannelRequest) Cleanup() {
-	r.Domain, _ = policy.SMTPHost(strings.TrimSpace(r.Domain))
+	r.Domain = cleanMailHost(r.Domain)
 	r.SenderEmailAddress = strings.TrimSpace(r.SenderEmailAddress)
 	r.ChannelName = strings.TrimSpace(r.ChannelName)
 	if !r.IsAuthenticationRequired {
@@ -190,6 +190,12 @@ func validateMailPort(port int, errs models.ValidationErrors) {
 	} else if port < 1 || port > 65535 {
 		errs["port"] = translation.InvalidMailPort
 	}
+}
+
+func cleanMailHost(value string) string {
+	// SMTPHost preserves malformed input for validateMailHost.
+	host, _ := policy.SMTPHost(strings.TrimSpace(value))
+	return host
 }
 
 func validateMailHost(host string, errs models.ValidationErrors) {
