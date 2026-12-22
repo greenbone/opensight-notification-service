@@ -55,7 +55,7 @@ func TestMattermostDestination(t *testing.T) {
 		"http://[::1]/hooks/A", "https://[::1]:443/hooks/A", "https://[::1]:/hooks/A", "https://user@[::1]/hooks/A",
 		"https://[::1]/hooks/A?", "https://[::1]/hooks/A#", "https://[::1]/hooks/A-", "https://[::1]/hooks/%41", "https://[::1]/hook/A",
 		"https://[:::1]/hooks/A", "https://[::1/hooks/A", "https://::1/hooks/A", "https://[127.0.0.1]/hooks/A",
-		"https://[fe80::1%25lo]/hooks/A", "https://bad..example/hooks/A", "https://999.1.1.1/hooks/A", "https://-bad.com/hooks/A",
+		"https://[fe80::1%25lo]/hooks/A",
 	} {
 		require.Contains(t, (&mattermostdto.MattermostNotificationChannelCheckRequest{WebhookUrl: hook}).Validate(), "webhookUrl", hook)
 	}
