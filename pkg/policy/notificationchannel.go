@@ -9,9 +9,11 @@ import (
 )
 
 var teamsRegex = regexp.MustCompile(`^https://[\w.-]+/webhook/[a-zA-Z0-9]+$`)
-var mattermostRegex = regexp.MustCompile(`^https://[\w.-]+/hooks/[a-zA-Z0-9]+$`)
 
-var mattermostIPv6Regex = regexp.MustCompile(`^https://\[[a-fA-F0-9:.]+\]/hooks/[a-zA-Z0-9]+$`)
+const mattermostWebhookPattern = `^https://%s/hooks/[a-zA-Z0-9]+$`
+
+var mattermostRegex = regexp.MustCompile(fmt.Sprintf(mattermostWebhookPattern, `[\w.-]+`))
+var mattermostIPv6Regex = regexp.MustCompile(fmt.Sprintf(mattermostWebhookPattern, `\[[a-fA-F0-9:.]+\]`))
 
 func IsTeamsOldWebhookUrl(webhook string) (bool, error) {
 	if webhook == "" {
