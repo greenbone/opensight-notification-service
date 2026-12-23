@@ -105,7 +105,7 @@ func TestTeamsWebhookPayload(t *testing.T) {
 			var payload []byte
 			svc := NewTeamsService(&http.Client{
 				Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
-					defer r.Body.Close()
+					defer func() { assert.NoError(t, r.Body.Close()) }()
 					assert.Equal(t, tc.webhook, r.URL.String())
 					var err error
 					payload, err = io.ReadAll(r.Body)
