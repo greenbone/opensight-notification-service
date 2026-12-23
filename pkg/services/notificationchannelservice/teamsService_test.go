@@ -5,6 +5,7 @@
 package notificationchannelservice
 
 import (
+	"io"
 	"net/http"
 	"testing"
 
@@ -15,11 +16,18 @@ import (
 
 func TestSendTeamsMessage(t *testing.T) {
 	var gotMethod, gotURL string
+	var gotBody []byte
 
 	svc := NewTeamsService(&http.Client{
 		Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
 			gotMethod = r.Method
 			gotURL = r.URL.String()
+			defer func() { assert.NoError(t, r.Body.Close()) }()
+			var err error
+			gotBody, err = io.ReadAll(r.Body)
+			if err != nil {
+				return nil, err
+			}
 			return &http.Response{
 				StatusCode: http.StatusNoContent,
 				Body:       http.NoBody,
@@ -28,12 +36,13 @@ func TestSendTeamsMessage(t *testing.T) {
 		})},
 	)
 
-	webhook := "https://example.com:443/workflows/01fa130f2e134641b2cf39d8a710a002"
+	webhook := "https://example.com/workflows/01fa130f2e134641b2cf39d8a710a002"
 	err := svc.SendMessage(webhook, "test message")
 	require.NoError(t, err)
 
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Equal(t, webhook, gotURL)
+	assert.JSONEq(t, teamsCard, string(gotBody))
 }
 
 const teamsText = `{"text":"test message"}`
