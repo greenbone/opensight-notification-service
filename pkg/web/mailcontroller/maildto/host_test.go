@@ -12,12 +12,17 @@ import (
 )
 
 func TestMailRequestsUseSMTPHostPolicy(t *testing.T) {
-	for input, want := range map[string]string{
-		" 2001:0DB8::10 ": "2001:db8::10",
-		"[2001:0DB8::10]": "2001:db8::10",
-		"[::1":            "",
+	const invalidHost = "Enter a valid hostname or IP address. Enter the port separately."
+	for _, tc := range []struct {
+		name, input, want, wantError string
+	}{
+		{"IPv6 with whitespace", " 2001:0DB8::10 ", "2001:db8::10", ""},
+		{"legacy brackets", "[2001:0DB8::10]", "2001:db8::10", ""},
+		{"malformed IPv6", "[::1", "", invalidHost},
+		{"empty", "", "", "A mailhub is required."},
 	} {
-		t.Run(input, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
+			input, want := tc.input, tc.want
 			save := maildto.MailNotificationChannelRequest{Domain: input, Port: 2525, ChannelName: "mail", SenderEmailAddress: "a@example.org"}
 			check := maildto.CheckMailServerRequest{Domain: input, Port: 2525}
 			entity := maildto.CheckMailServerEntityRequest{Domain: input, Port: 2525}
@@ -26,11 +31,11 @@ func TestMailRequestsUseSMTPHostPolicy(t *testing.T) {
 			save.Cleanup()
 			check.Cleanup()
 			entity.Cleanup()
-			if want == "" {
-				require.Contains(t, update.Validate(), "domain")
-				require.Contains(t, save.Validate(), "domain")
-				require.Contains(t, check.Validate(), "domain")
-				require.Contains(t, entity.Validate(), "domain")
+			if tc.wantError != "" {
+				require.Equal(t, tc.wantError, save.Validate()["domain"], "create")
+				require.Equal(t, tc.wantError, update.Validate()["domain"], "update")
+				require.Equal(t, tc.wantError, check.Validate()["domain"], "check new")
+				require.Equal(t, tc.wantError, entity.Validate()["domain"], "check existing")
 				return
 			}
 			require.Empty(t, update.Validate())

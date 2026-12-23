@@ -23,7 +23,7 @@ func SMTPHost(host string) (string, error) {
 	}
 	ip, err := netip.ParseAddr(literal)
 	if err != nil || !ip.Is6() || ip.Zone() != "" {
-		return host, errors.New("invalid IPv6 mail server host")
+		return host, errors.New("invalid mail server host")
 	}
 	// netip prints mapped addresses with dotted decimal octets.
 	if ip.Is4In6() {
