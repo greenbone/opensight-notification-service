@@ -29,7 +29,7 @@ func TestSendMattermostTestMessage(t *testing.T) {
 	)
 	svc := NewMattermostChannelService(notificationChannelService, 10, mattermostService)
 
-	webhook := "https://example.com:443/workflows/01fa130f2e134641b2cf39d8a710a002"
+	webhook := "https://example.com/hooks/01fa130f2e134641b2cf39d8a710a002"
 	err := svc.SendMattermostTestMessage(webhook)
 	require.NoError(t, err)
 
@@ -45,7 +45,7 @@ func TestSendMattermostTestMessage_ErrorOnTransport(t *testing.T) {
 		})})
 	svc := NewMattermostChannelService(notificationChannelService, 10, mattermostService)
 
-	err := svc.SendMattermostTestMessage("https://example.com:443/workflows/01fa130f2e134641b2cf39d8a710a002")
+	err := svc.SendMattermostTestMessage("https://example.com/hooks/01fa130f2e134641b2cf39d8a710a002")
 	require.ErrorContains(t, err, "mattermost message could not be send")
 }
 

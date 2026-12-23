@@ -7,6 +7,7 @@ package mattermostcontroller
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -85,4 +86,17 @@ func TestMattermostController_Permissions(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestInvalidIPv6WebhookStopsBeforeDelivery(t *testing.T) {
+	// The channel mock in setupWithAuth fails on any unexpected delivery call.
+	router := setupWithAuth(t)
+	req := httptest.NewRequest(http.MethodPost, "/notification-channel/mattermost/check",
+		strings.NewReader(`{"webhookUrl":"https://[::1]:443/hooks/Abc123"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+integrationTests.CreateJwtTokenWithRole(iam.NotificationAdmin))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Contains(t, w.Body.String(), "webhookUrl")
 }
