@@ -55,7 +55,6 @@ func TestSMTPHost(t *testing.T) {
 			require.Equal(t, want, *channel.Domain)
 			require.Equal(t, want, *check.ToModel().Domain)
 			require.Equal(t, want, *entity.ToModel().Domain)
-			channel.Domain = &input
 			require.Equal(t, want, maildto.MapNotificationChannelToMail(channel).Domain)
 		})
 	}

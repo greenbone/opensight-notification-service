@@ -3,7 +3,6 @@ package maildto
 import (
 	"github.com/greenbone/opensight-notification-service/pkg/helper"
 	"github.com/greenbone/opensight-notification-service/pkg/models"
-	"github.com/greenbone/opensight-notification-service/pkg/policy"
 )
 
 func positiveLimit(value *int) *int {
@@ -15,11 +14,10 @@ func positiveLimit(value *int) *int {
 
 // MapNotificationChannelToMail maps NotificationChannel to MailNotificationChannelResponse.
 func MapNotificationChannelToMail(channel models.NotificationChannel) MailNotificationChannelResponse {
-	domain, _ := policy.SMTPHost(helper.SafeDereference(channel.Domain))
 	return MailNotificationChannelResponse{
 		Id:                       channel.Id,
 		ChannelName:              channel.ChannelName,
-		Domain:                   domain,
+		Domain:                   helper.SafeDereference(channel.Domain),
 		Port:                     helper.SafeDereference(channel.Port),
 		IsAuthenticationRequired: helper.SafeDereference(channel.IsAuthenticationRequired),
 		IsTlsEnforced:            helper.SafeDereference(channel.IsTlsEnforced),
