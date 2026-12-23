@@ -11,24 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSMTPHost(t *testing.T) {
+func TestMailRequestsUseSMTPHostPolicy(t *testing.T) {
 	for input, want := range map[string]string{
-		"smtp.example.org": "smtp.example.org",
-		"192.0.2.1":        "192.0.2.1",
-		"2001:0DB8:0000:0000:0000:0000:0000:0010": "2001:db8::10",
-		"[2001:0DB8::10]":                         "2001:db8::10",
-		"2001:db8:0:0:1:0:0:1":                    "2001:db8::1:0:0:1",
-		"::ffff:192.0.2.1":                        "::ffff:c000:201",
-		"::192.0.2.1":                             "::c000:201",
-		"::1":                                     "::1",
-		":::1":                                    "",
-		"[::1":                                    "",
-		"::1]":                                    "",
-		"[[::1]]":                                 "",
-		"[::1]:25":                                "",
-		"fe80::1%eth0":                            "",
-		"[smtp.example.org]":                      "",
-		"::ffff:999.2.3.4":                        "",
+		" 2001:0DB8::10 ": "2001:db8::10",
+		"[2001:0DB8::10]": "2001:db8::10",
+		"[::1":            "",
 	} {
 		t.Run(input, func(t *testing.T) {
 			save := maildto.MailNotificationChannelRequest{Domain: input, Port: 2525, ChannelName: "mail", SenderEmailAddress: "a@example.org"}

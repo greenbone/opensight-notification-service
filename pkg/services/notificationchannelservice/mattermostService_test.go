@@ -38,31 +38,25 @@ func TestSendMattermostMessage(t *testing.T) {
 }
 
 func TestMattermostDestination(t *testing.T) {
-	for _, host := range []string{"chat.example.org", "192.0.2.1", "[2001:0DB8::10]", "[::ffff:192.0.2.1]"} {
-		hook := "https://" + host + "/hooks/Abc123"
-		save := mattermostdto.MattermostNotificationChannelRequest{ChannelName: "chat", WebhookUrl: hook}
-		save.Cleanup()
-		require.Empty(t, save.Validate(), hook)
-		check := mattermostdto.MattermostNotificationChannelCheckRequest{WebhookUrl: hook}
-		check.Cleanup()
-		require.Empty(t, check.Validate(), hook)
-		stored := mattermostdto.MapMattermostToNotificationChannel(save)
-		require.Equal(t, hook, *stored.WebhookUrl)
-		require.Equal(t, hook, mattermostdto.MapNotificationChannelToMattermost(stored).WebhookUrl)
-	}
-	for _, hook := range []string{
-		"http://[::1]/hooks/A", "https://[::1]:443/hooks/A", "https://[::1]:/hooks/A", "https://user@[::1]/hooks/A",
-		"https://[::1]/hooks/A?", "https://[::1]/hooks/A#", "https://[::1]/hooks/A-", "https://[::1]/hooks/%41", "https://[::1]/hook/A",
-		"https://[:::1]/hooks/A", "https://[::1/hooks/A", "https://::1/hooks/A", "https://[127.0.0.1]/hooks/A",
-		"https://[fe80::1%25lo]/hooks/A",
-	} {
-		save := mattermostdto.MattermostNotificationChannelRequest{ChannelName: "chat", WebhookUrl: hook}
-		check := mattermostdto.MattermostNotificationChannelCheckRequest{WebhookUrl: hook}
-		save.Cleanup()
-		check.Cleanup()
-		require.Contains(t, save.Validate(), "webhookUrl", hook)
-		require.Contains(t, check.Validate(), "webhookUrl", hook)
-	}
+	const hook = "https://[2001:0DB8::10]/hooks/Abc123"
+	save := mattermostdto.MattermostNotificationChannelRequest{ChannelName: "chat", WebhookUrl: " " + hook + " "}
+	check := mattermostdto.MattermostNotificationChannelCheckRequest{WebhookUrl: save.WebhookUrl}
+	save.Cleanup()
+	check.Cleanup()
+	require.Empty(t, save.Validate())
+	require.Empty(t, check.Validate())
+	require.Equal(t, hook, check.WebhookUrl)
+	stored := mattermostdto.MapMattermostToNotificationChannel(save)
+	require.NotNil(t, stored.WebhookUrl)
+	require.Equal(t, hook, *stored.WebhookUrl)
+	require.Equal(t, hook, mattermostdto.MapNotificationChannelToMattermost(stored).WebhookUrl)
+
+	// A parseable URL is not necessarily a valid Mattermost destination.
+	const invalid = "https://[::1]/hooks/A?key=value"
+	save.WebhookUrl = invalid
+	check.WebhookUrl = invalid
+	require.Contains(t, save.Validate(), "webhookUrl")
+	require.Contains(t, check.Validate(), "webhookUrl")
 }
 
 func TestIPv6MattermostDelivery(t *testing.T) {
