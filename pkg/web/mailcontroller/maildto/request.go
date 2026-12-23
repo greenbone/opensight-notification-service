@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/greenbone/opensight-notification-service/pkg/models"
+	"github.com/greenbone/opensight-notification-service/pkg/policy"
 	"github.com/greenbone/opensight-notification-service/pkg/translation"
 	"github.com/rs/zerolog/log"
 )
@@ -35,15 +36,13 @@ func (v CheckMailServerRequest) ToModel() models.NotificationChannel {
 }
 
 func (r *CheckMailServerRequest) Cleanup() {
-	r.Domain = strings.TrimSpace(r.Domain)
+	r.Domain = cleanMailHost(r.Domain)
 }
 
 func (v CheckMailServerRequest) Validate() models.ValidationErrors {
 	errors := make(models.ValidationErrors)
 
-	if v.Domain == "" {
-		errors["domain"] = translation.MailhubIsRequired
-	}
+	validateMailHost(v.Domain, errors)
 	validateMailPort(v.Port, errors)
 
 	if v.IsAuthenticationRequired {
@@ -88,15 +87,13 @@ func (r *CheckMailServerEntityRequest) Cleanup() {
 	if r.Password != nil && *r.Password == "" {
 		r.Password = nil
 	}
-	r.Domain = strings.TrimSpace(r.Domain)
+	r.Domain = cleanMailHost(r.Domain)
 }
 
 func (v CheckMailServerEntityRequest) Validate() models.ValidationErrors {
 	errs := make(models.ValidationErrors)
 
-	if v.Domain == "" {
-		errs["domain"] = translation.MailhubIsRequired
-	}
+	validateMailHost(v.Domain, errs)
 	validateMailPort(v.Port, errs)
 
 	if v.IsAuthenticationRequired {
@@ -128,7 +125,7 @@ type MailNotificationChannelRequest struct {
 }
 
 func (r *MailNotificationChannelRequest) Cleanup() {
-	r.Domain = strings.TrimSpace(r.Domain)
+	r.Domain = cleanMailHost(r.Domain)
 	r.SenderEmailAddress = strings.TrimSpace(r.SenderEmailAddress)
 	r.ChannelName = strings.TrimSpace(r.ChannelName)
 	if !r.IsAuthenticationRequired {
@@ -139,9 +136,7 @@ func (r *MailNotificationChannelRequest) Cleanup() {
 func (r MailNotificationChannelRequest) Validate() models.ValidationErrors {
 	errMap := make(models.ValidationErrors)
 
-	if r.Domain == "" {
-		errMap["domain"] = translation.MailhubIsRequired
-	}
+	validateMailHost(r.Domain, errMap)
 
 	validateMailPort(r.Port, errMap)
 
@@ -194,5 +189,19 @@ func validateMailPort(port int, errs models.ValidationErrors) {
 		errs["port"] = translation.PortIsRequired
 	} else if port < 1 || port > 65535 {
 		errs["port"] = translation.InvalidMailPort
+	}
+}
+
+func cleanMailHost(value string) string {
+	// SMTPHost preserves malformed input for validateMailHost.
+	host, _ := policy.SMTPHost(strings.TrimSpace(value))
+	return host
+}
+
+func validateMailHost(host string, errs models.ValidationErrors) {
+	if host == "" {
+		errs["domain"] = translation.MailhubIsRequired
+	} else if _, err := policy.SMTPHost(host); err != nil {
+		errs["domain"] = translation.InvalidMailHost
 	}
 }

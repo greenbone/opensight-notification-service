@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/greenbone/opensight-notification-service/pkg/web/mattermostcontroller/mattermostdto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,10 +29,40 @@ func TestSendMattermostMessage(t *testing.T) {
 			})},
 	}
 
-	webhook := "https://example.com:443/workflows/01fa130f2e134641b2cf39d8a710a002"
+	webhook := "https://example.com/hooks/01fa130f2e134641b2cf39d8a710a002"
 	err := svc.SendMessage(webhook, "test message")
 	require.NoError(t, err)
 
 	assert.Equal(t, http.MethodPost, gotMethod)
 	assert.Equal(t, webhook, gotURL)
+}
+
+func TestMattermostDestination(t *testing.T) {
+	const hook = "https://[2001:0DB8::10]/hooks/Abc123"
+	save := mattermostdto.MattermostNotificationChannelRequest{ChannelName: "chat", WebhookUrl: " " + hook + " "}
+	check := mattermostdto.MattermostNotificationChannelCheckRequest{WebhookUrl: save.WebhookUrl}
+	save.Cleanup()
+	check.Cleanup()
+	require.Empty(t, save.Validate())
+	require.Empty(t, check.Validate())
+	require.Equal(t, hook, check.WebhookUrl)
+	stored := mattermostdto.MapMattermostToNotificationChannel(save)
+	require.NotNil(t, stored.WebhookUrl)
+	require.Equal(t, hook, *stored.WebhookUrl)
+	require.Equal(t, hook, mattermostdto.MapNotificationChannelToMattermost(stored).WebhookUrl)
+
+	// A parseable URL is not necessarily a valid Mattermost destination.
+	const invalid = "https://[::1]/hooks/A?key=value"
+	save.WebhookUrl = invalid
+	check.WebhookUrl = invalid
+	require.Contains(t, save.Validate(), "webhookUrl")
+	require.Contains(t, check.Validate(), "webhookUrl")
+}
+
+func TestIPv6MattermostDelivery(t *testing.T) {
+	const host = "[0000:0000:0000:0000:0000:0000:0000:0001]"
+	check := mattermostdto.MattermostNotificationChannelCheckRequest{WebhookUrl: "https://" + host + "/hooks/Abc123"}
+	require.Empty(t, check.Validate())
+	client := newIPv6WebhookClient(t, host, "/hooks/Abc123", `{"text":"IPv6 test"}`)
+	require.NoError(t, NewMattermostService(client).SendMessage(check.WebhookUrl, "IPv6 test"))
 }

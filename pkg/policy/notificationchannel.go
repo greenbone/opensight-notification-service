@@ -3,24 +3,38 @@ package policy
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 )
 
-var teamsRegex = regexp.MustCompile(`^https://[\w.-]+/webhook/[a-zA-Z0-9]+$`)
-var mattermostRegex = regexp.MustCompile(`^https://[\w.-]+/hooks/[a-zA-Z0-9]+$`)
+const (
+	teamsWebhookPattern      = `^https://%s/webhook/[a-zA-Z0-9]+$`
+	mattermostWebhookPattern = `^https://%s/hooks/[a-zA-Z0-9]+$`
+	ipv6HostPattern          = `\[[a-fA-F0-9:.]+\]`
+)
+
+var teamsRegex = regexp.MustCompile(fmt.Sprintf(teamsWebhookPattern, `[\w.-]+`))
+var teamsIPv6Regex = regexp.MustCompile(fmt.Sprintf(teamsWebhookPattern, ipv6HostPattern))
+var mattermostRegex = regexp.MustCompile(fmt.Sprintf(mattermostWebhookPattern, `[\w.-]+`))
+var mattermostIPv6Regex = regexp.MustCompile(fmt.Sprintf(mattermostWebhookPattern, ipv6HostPattern))
+
+func isIPv6Host(u *url.URL) bool {
+	ip, err := netip.ParseAddr(u.Hostname())
+	return err == nil && ip.Is6()
+}
 
 func IsTeamsOldWebhookUrl(webhook string) (bool, error) {
 	if webhook == "" {
 		return false, errors.New("webhook URL is required")
 	}
 
-	_, err := url.Parse(webhook)
+	u, err := url.Parse(webhook)
 	if err != nil {
 		return false, fmt.Errorf("invalid URL: %w", err)
 	}
 
-	return teamsRegex.MatchString(webhook), nil
+	return teamsRegex.MatchString(webhook) || (teamsIPv6Regex.MatchString(webhook) && isIPv6Host(u)), nil
 }
 
 func MattermostWebhookUrlPolicy(webhook string) (*url.URL, error) {
@@ -31,6 +45,10 @@ func MattermostWebhookUrlPolicy(webhook string) (*url.URL, error) {
 	u, err := url.Parse(webhook)
 	if err != nil {
 		return nil, fmt.Errorf("invalid URL: %w", err)
+	}
+
+	if mattermostIPv6Regex.MatchString(webhook) && isIPv6Host(u) {
+		return u, nil
 	}
 
 	if !mattermostRegex.MatchString(webhook) {
