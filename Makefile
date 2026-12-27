@@ -2,9 +2,9 @@
 all: generate-code api-docs lint govulncheck build test ## generate code and docs, run checks, build and test
 
 SWAG = github.com/swaggo/swag/cmd/swag@v1.16.6
-MOCKERY = github.com/vektra/mockery/v3@v3.9.0
-GOLANGCI-LINT = github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-GOVULNCHECK = golang.org/x/vuln/cmd/govulncheck@v1.9.0
+MOCKERY = github.com/vektra/mockery/v3@v3.9.2
+GOLANGCI-LINT = github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK = golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 .PHONY: govulncheck
 govulncheck: ## check for known vulnerabilities
